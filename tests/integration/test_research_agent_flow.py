@@ -73,7 +73,7 @@ def test_sdk_wire_policy_and_fresh_context(monkeypatch: pytest.MonkeyPatch) -> N
         assert request["text"]["format"]["type"] == "json_schema"
         assert request["text"]["format"]["strict"] is True
         assert "previous_response_id" not in request and "conversation" not in request
-        assert len(request["tools"]) == 8
+        assert len(request["tools"]) == 9
         assert {tool["type"] for tool in request["tools"]} == {"function"}
         assert {tool["name"] for tool in request["tools"]} == {
             "quote",
@@ -81,6 +81,7 @@ def test_sdk_wire_policy_and_fresh_context(monkeypatch: pytest.MonkeyPatch) -> N
             "history",
             "indicators",
             "filings",
+            "fundamentals",
             "news",
             "concentration",
             "buying_power",

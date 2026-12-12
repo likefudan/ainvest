@@ -13,6 +13,7 @@ from ainvest.agents.tools.models import (
     TOOL_NAMES,
     BuyingPowerData,
     FilingPage,
+    FundamentalsPage,
     HistoryData,
     HistoryInput,
     PortfolioMetrics,
@@ -43,6 +44,7 @@ class ReadSources:
     price_book: Callable[[ToolScope], PriceBook] | None = None
     history: Callable[[ToolScope, HistoryInput], OhlcvPage] | None = None
     filings: Callable[[ToolScope], FilingPage] | None = None
+    fundamentals: Callable[[ToolScope], FundamentalsPage] | None = None
     news: Callable[[ToolScope], NewsPage] | None = None
     portfolio: Callable[[ToolScope], PortfolioSnapshot] | None = None
 
@@ -367,6 +369,32 @@ class ResearchTools:
             "filings",
             (lambda: reader(self.scope)) if reader else None,
             FilingPage,
+            lambda data: data.provenance,
+            check,
+            EvidenceKind.FILING,
+        )
+
+    def fundamentals(self) -> ToolResult[FundamentalsPage]:
+        """Captured SEC standard-taxonomy facts; no statement reconstruction."""
+
+        def check(data: FundamentalsPage) -> set[QualityFlag]:
+            self._identity(data.instrument)
+            for item in data.items:
+                if item.filing.primary_document_url.host != "www.sec.gov":
+                    raise _Rejected("INVALID_FILING_SOURCE")
+                if (
+                    item.filing.filed_at > self.scope.as_of
+                    or item.snapshot.as_of > self.scope.as_of
+                ):
+                    raise _Rejected("FUTURE_DATA")
+            # Only selected concepts and current submissions are normalized.
+            return {QualityFlag.PARTIAL}
+
+        reader = self._sources.fundamentals
+        return self._execute(
+            "fundamentals",
+            (lambda: reader(self.scope)) if reader else None,
+            FundamentalsPage,
             lambda data: data.provenance,
             check,
             EvidenceKind.FILING,

@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from ainvest.agents.tools import ReadSources, ResearchTools, ToolScope, sec_filings_reader
+from ainvest.agents.tools import (
+    ReadSources,
+    ResearchTools,
+    ToolScope,
+    sec_filings_reader,
+    sec_fundamentals_reader,
+)
 from ainvest.data.providers.sec import SecEdgarAdapter
 from ainvest.schemas.common import AssetType, InstrumentIdentity, QualityFlag
 from ainvest.schemas.research import EvidenceKind
@@ -84,4 +90,48 @@ def test_capture_for_other_instrument_is_rejected() -> None:
     with ResearchTools(scope(instrument=other), ReadSources(filings=reader)) as tools:
         result = tools.filings()
     assert result.status == "error"
+    assert result.error_code == "IDENTITY_MISMATCH"
+
+
+def test_fundamentals_reader_returns_bound_facts_newest_first() -> None:
+    page = sec_fundamentals_reader(capture())(scope())
+    assert page.items
+    assert page.instrument == INSTRUMENT
+    ends = [item.period.end_date for item in page.items]
+    assert ends == sorted(ends, reverse=True)
+    keys = {fact.key for item in page.items for fact in item.snapshot.facts}
+    assert "net_income" in keys
+    assert all(item.filing.filed_at <= scope().as_of for item in page.items)
+    one = sec_fundamentals_reader(capture(), max_items=1)(scope())
+    assert len(one.items) == 1
+    assert one.has_more == (len(page.items) > 1)
+
+
+@pytest.mark.parametrize("value", [0, 41, True])
+def test_fundamentals_limit_is_validated(value: object) -> None:
+    with pytest.raises(ValueError):
+        sec_fundamentals_reader(capture(), max_items=value)  # type: ignore[arg-type]
+
+
+def test_fundamentals_tool_cites_accessions() -> None:
+    sources = ReadSources(fundamentals=sec_fundamentals_reader(capture()))
+    with ResearchTools(scope(), sources) as tools:
+        result = tools.fundamentals()
+    assert result.status == "partial", result.error_code
+    locators = {item.locator for item in result.evidence}
+    assert any(locator.startswith("filing:sec.edgar/0000001234-26-") for locator in locators)
+
+
+def test_fundamentals_capture_after_cutoff_is_rejected() -> None:
+    reader = sec_fundamentals_reader(capture(CAPTURED + timedelta(days=1)))
+    with ResearchTools(scope(), ReadSources(fundamentals=reader)) as tools:
+        result = tools.fundamentals()
+    assert result.status == "error"
+
+
+def test_fundamentals_for_other_instrument_is_rejected() -> None:
+    other = INSTRUMENT.model_copy(update={"instrument_id": "synthetic-other"})
+    reader = sec_fundamentals_reader(capture())
+    with ResearchTools(scope(instrument=other), ReadSources(fundamentals=reader)) as tools:
+        result = tools.fundamentals()
     assert result.error_code == "IDENTITY_MISMATCH"

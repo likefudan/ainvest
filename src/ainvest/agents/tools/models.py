@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, SerializeAsAny, model_validator
 
 from ainvest.data.indicators import Digest
-from ainvest.data.models import OhlcvPage
+from ainvest.data.models import OhlcvPage, SecFundamentalObservation
 from ainvest.data.providers.sec import SecFilingMetadata
 from ainvest.data.quality import BarExpectation
 from ainvest.schemas.common import (
@@ -30,6 +30,7 @@ ToolName = Literal[
     "history",
     "indicators",
     "filings",
+    "fundamentals",
     "news",
     "concentration",
     "buying_power",
@@ -40,6 +41,7 @@ TOOL_NAMES: tuple[ToolName, ...] = (
     "history",
     "indicators",
     "filings",
+    "fundamentals",
     "news",
     "concentration",
     "buying_power",
@@ -97,6 +99,28 @@ class FilingPage(DomainModel):
             for item in self.items
         ):
             raise ValueError("filing capture does not contain its item provenance")
+        return self
+
+
+class FundamentalsPage(DomainModel):
+    """Captured SEC standard-taxonomy facts, each bound to one filing accession."""
+
+    schema_version: SchemaVersion = "1.0"
+    instrument: InstrumentIdentity
+    items: Annotated[tuple[SecFundamentalObservation, ...], Field(max_length=40)]
+    provenance: Provenance
+    has_more: bool = False
+
+    @model_validator(mode="after")
+    def _capture(self) -> Self:
+        if any(item.instrument != self.instrument for item in self.items):
+            raise ValueError("fundamental observation belongs to another instrument")
+        if any(
+            item.snapshot.provenance.source != self.provenance.source
+            or item.snapshot.provenance.observed_at > self.provenance.observed_at
+            for item in self.items
+        ):
+            raise ValueError("fundamentals capture does not contain its item provenance")
         return self
 
 
