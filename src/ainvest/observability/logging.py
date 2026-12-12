@@ -262,7 +262,7 @@ _INLINE_SECRET_RE: Final[re.Pattern[str]] = re.compile(
     r"secret|cookie|account[_ -]?(?:number|no)|session[_ -]?id"
     r")\s*[:=]\s*(?:bearer\s+)?[^\s,;]+"
 )
-_OPENAI_KEY_RE: Final[re.Pattern[str]] = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
+_PROVIDER_KEY_RE: Final[re.Pattern[str]] = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
 _JWT_RE: Final[re.Pattern[str]] = re.compile(
     r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b"
 )
@@ -395,7 +395,7 @@ def _sanitize_string(value: str) -> str:
             lambda match: f"{match.group(1)}={REDACTED}",
             sanitized,
         )
-        sanitized = _OPENAI_KEY_RE.sub(REDACTED, sanitized)
+        sanitized = _PROVIDER_KEY_RE.sub(REDACTED, sanitized)
         sanitized = _JWT_RE.sub(REDACTED, sanitized)
         sanitized = _APPROVAL_URL_RE.sub(REDACTED, sanitized)
         if len(value) > _MAX_STRING_CHARS:

@@ -35,7 +35,7 @@ class ServiceRole(StrEnum):
 class SecretId(StrEnum):
     """Stable logical identifiers; none of these values is secret material."""
 
-    OPENAI_API_KEY = "openai_api_key"
+    ANTHROPIC_API_KEY = "anthropic_api_key"
     DATA_PROVIDER_CREDENTIAL = "data_provider_credential"
     SEC_CONTACT_IDENTITY = "sec_contact_identity"
     RESEARCH_DATABASE_CREDENTIAL = "research_database_credential"
@@ -51,7 +51,7 @@ DEFAULT_ROLE_GRANTS: Final[Mapping[ServiceRole, frozenset[SecretId]]] = MappingP
     {
         ServiceRole.RESEARCH: frozenset(
             {
-                SecretId.OPENAI_API_KEY,
+                SecretId.ANTHROPIC_API_KEY,
                 SecretId.DATA_PROVIDER_CREDENTIAL,
                 SecretId.SEC_CONTACT_IDENTITY,
                 SecretId.RESEARCH_DATABASE_CREDENTIAL,

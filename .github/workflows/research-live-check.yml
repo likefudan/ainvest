@@ -1,0 +1,63 @@
+name: Research live check (Claude)
+
+# Manually triggered, owner-approved, budget-capped real-model check for DEC-009
+# / Gate 2. It is never run by push or pull_request. The Anthropic key lives
+# only in the `research-ai` environment secret, which GitHub releases solely to
+# jobs on `main` after a required reviewer approves the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "wiring = 1 case (<= USD 0.50); suite = 7 cases (<= USD 5)"
+        type: choice
+        options: [wiring, suite]
+        default: wiring
+
+permissions:
+  contents: read
+
+concurrency:
+  group: research-live-check
+  cancel-in-progress: false
+
+env:
+  LIVE_TRADING_ENABLED: "false"
+
+jobs:
+  live-check:
+    name: Live check
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: research-ai
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.26"
+          enable-cache: false
+          python-version: "3.12"
+
+      - name: Install locked development environment
+        run: ./scripts/dev setup
+
+      - name: Run budget-capped Claude research check
+        env:
+          AINVEST_RESEARCH_LIVE_CHECK: confirm
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -o pipefail
+          uv run --locked python scripts/run_research_live_check.py --mode "$MODE" | tee live-check.json
+          {
+            echo '### Claude research live check'
+            echo '```json'
+            cat live-check.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

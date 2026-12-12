@@ -38,6 +38,7 @@ _SENSITIVE_KEYS: Final[frozenset[str]] = frozenset(
         "passkey",
         "webauthn_server_secret",
         "robinhood_oauth_token",
+        "anthropic_api_key",
         "openai_api_key",
         "database_password",
         "webhook_secret",

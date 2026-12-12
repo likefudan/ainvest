@@ -19,6 +19,7 @@ _EXECUTABLE_YAML_PATTERN: Final[re.Pattern[str]] = re.compile(
 
 _SECRET_FIELD_NAMES: Final[frozenset[str]] = frozenset(
     {
+        "anthropic_api_key",
         "openai_api_key",
         "bot_token",
         "webhook_secret",

@@ -7,6 +7,27 @@ not a substitute for the task card in `IMPLEMENTATION_TODO.md`.
 
 Last updated: 2026-12-12
 
+## Execution envelope: DEC-004/DEC-009 research provider switch to Claude
+
+- **Owner / status:** Claude project thread, `in_review`, 2026-12-12. Owner asked
+  to use Claude instead of OpenAI models and allowed self-review and merge.
+- **Branch / base:** `claude/project-thread-31ibum` from #212 squash `f506cfc`.
+- **Delivery:** research extra/dev group move from `pydantic-ai-slim[openai]` to
+  `pydantic-ai-slim[anthropic]` (adds `anthropic` 0.125.0 + `docstring-parser`;
+  removes `openai`, `tiktoken`, `regex`, `tqdm`); offline adapter
+  `offline_messages_model` (mock transport only, fixed `claude-opus-5-5`, adaptive
+  thinking `effort=medium`, strict JSON Schema output and tools, no forced tool
+  choice, no fallback, cache tokens counted as input, `ANTHROPIC_CUSTOM_HEADERS`
+  presence fails closed); `AISettings` locked to Anthropic; `SecretId` /
+  `RuntimeSecret` renamed to the Anthropic key; worker env scrub also drops
+  `ANTHROPIC*`/`CLAUDE*`; DEC-004/DEC-009 and Gate 2 real-model evidence plan
+  updated.
+- **Excluded:** any real API call, key loading, activation CLI, scheduling,
+  durable monthly budget admission. Full Gate 2 remains unaccepted.
+- **Verification / handoff:** `./scripts/dev verify` and `./scripts/dev audit`
+  (no known vulnerabilities). Next owner input: an Anthropic API key stored in
+  the macOS Keychain / runtime secret store (location only, never the key).
+
 ## Execution envelope: P06-T3 Gate 4 rehearsal and capability audit
 
 - **Owner / status:** Claude project thread, `in_review`, 2026-12-12. Owner

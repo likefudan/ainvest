@@ -156,3 +156,32 @@ def test_dependabot_omits_versioning_strategy_where_unsupported() -> None:
     for update in config["updates"]:
         if update["package-ecosystem"] not in supported:
             assert "versioning-strategy" not in update
+
+
+LIVE_CHECK_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "research-live-check.yml"
+
+
+@pytest.mark.unit
+def test_live_check_is_manual_main_only_and_environment_gated() -> None:
+    """The only workflow holding a real AI key runs on demand, on main, after approval."""
+    text = LIVE_CHECK_WORKFLOW.read_text(encoding="utf-8")
+    config = yaml.safe_load(text)
+    # PyYAML parses the bare `on` key as boolean True.
+    assert set(config[True]) == {"workflow_dispatch"}
+    assert config["permissions"] == {"contents": "read"}
+    job = config["jobs"]["live-check"]
+    assert job["environment"] == "research-ai"
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert job["timeout-minutes"] <= 20
+    uses_lines = [line for line in text.splitlines() if line.lstrip().startswith("uses:")]
+    assert uses_lines and len(ACTION_REF.findall(text)) == len(uses_lines)
+    secret_steps = [step for step in job["steps"] if "secrets." in str(step)]
+    assert len(secret_steps) == 1
+    assert secret_steps[0]["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
+    assert "scripts/run_research_live_check.py" in secret_steps[0]["run"]
+    assert "${{" not in secret_steps[0]["run"]
+
+
+@pytest.mark.unit
+def test_ci_never_receives_ai_provider_key() -> None:
+    assert "ANTHROPIC_API_KEY" not in CI_WORKFLOW.read_text(encoding="utf-8")
