@@ -1,0 +1,47 @@
+# Operator risk limits (DEC-012: configurable, decided 2026-12-12).
+#
+# These are CONSERVATIVE SUGGESTIONS for a first Paper run on a small account,
+# not owner-approved values. Copy to an untracked file, review every number,
+# and pass it to ainvest.risk.config_file.load_risk_rule_config. A missing
+# file, missing field, unknown field or any value starting with PLACEHOLDER
+# fails closed: no risk config is built and every order stays rejected.
+#
+# Money values are USD Decimal strings. Weights are fractions of portfolio
+# value (0.10 = 10%). bps = basis points (25 bps = 0.25%).
+
+schema_version: "1.0"
+rule_set_version: "operator-2026-12-12"
+
+eligibility:
+  # Only these instruments may be traded. Must match the reviewed instrument
+  # reference (canonical identity). Synthetic example row below.
+  allowlist:
+    - instrument_id: "00000000-example-only-not-reviewed"
+      symbol: "EXMPL"
+      exchange: "XNAS"
+      currency: "USD"
+      asset_type: "EQUITY"
+
+market_quality:
+  proposal:
+    max_quote_age_seconds: 15        # reject quotes older than 15 s
+    max_spread_bps: "25"             # reject if bid/ask spread > 0.25%
+    max_limit_deviation_bps: "50"    # limit price within 0.5% of mid
+    max_short_term_volatility_bps: "300"
+  pretrade:                          # re-checked right before execution
+    max_quote_age_seconds: 5
+    max_spread_bps: "25"
+    max_limit_deviation_bps: "50"
+    max_short_term_volatility_bps: "300"
+  max_clock_skew_seconds: 5
+
+exposure:
+  max_order_notional: "500"          # at most USD 500 per order
+  max_symbol_weight: "0.10"          # at most 10% of portfolio in one symbol
+  max_sector_weight: "0.30"          # at most 30% in one sector
+  max_daily_turnover: "2000"         # at most USD 2,000 traded per day
+  min_cash_reserve_weight: "0.20"    # always keep 20% cash
+  max_daily_loss: "200"              # stop new orders after USD 200 daily loss
+
+order_conflicts:
+  duplicate_window_seconds: 300      # block identical orders within 5 minutes
