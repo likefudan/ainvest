@@ -76,35 +76,32 @@ def _is_int64(value: int) -> bool:
 
 
 class AISettings(BaseModel):
-    """OpenAI / Pydantic AI defaults (DEC-004)."""
+    """Anthropic Claude / Pydantic AI defaults (DEC-004, provider amended by DEC-009)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    provider: Literal["openai"] = "openai"
-    model: str = "gpt-5.6-sol"
-    api: Literal["responses"] = "responses"
-    reasoning_effort: Literal["medium"] = "medium"
-    store: bool = False
+    provider: Literal["anthropic"] = "anthropic"
+    model: str = "claude-opus-5-5"
+    api: Literal["messages"] = "messages"
+    effort: Literal["medium"] = "medium"
     builtin_web_search: bool = False
     model_fallback: bool = False
     max_attempts: int = Field(default=2, ge=1, le=2)
     prompt_version: str = "v1"
-    openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    anthropic_api_key: SecretStr | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def _lock_first_release_ai_policy(self) -> Self:
-        if self.store:
-            raise ValueError("AI store must remain false (DEC-004)")
         if self.builtin_web_search:
             raise ValueError("Built-in web search must remain disabled (DEC-004)")
         if self.model_fallback:
             raise ValueError("Automatic model fallback must remain disabled (DEC-004)")
         if self.max_attempts > 2:
             raise ValueError("AI max_attempts must be at most 2 (DEC-004)")
-        if self.model != "gpt-5.6-sol":
-            raise ValueError("First-release AI model must be gpt-5.6-sol (DEC-004)")
-        if self.reasoning_effort != "medium":
-            raise ValueError("First-release reasoning_effort must be medium (DEC-004)")
+        if self.model != "claude-opus-5-5":
+            raise ValueError("First-release AI model must be claude-opus-5-5 (DEC-009)")
+        if self.effort != "medium":
+            raise ValueError("First-release effort must be medium (DEC-009)")
         return self
 
 

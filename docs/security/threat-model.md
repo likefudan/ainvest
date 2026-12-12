@@ -56,7 +56,7 @@ capped at Medium unless they undermine those guards.
 |---|---|---|---|---|---|
 | `A-FUNDS` | Cash and positions in the Robinhood Agentic Account (Live) and Paper ledger | High | Critical | High | Execution, Database, External (Robinhood) |
 | `A-BROKER` | Robinhood MCP OAuth credential (trading-capable) and the sessions built from it | Critical | Critical | High | Execution (trading), Data/Non-Trading Gateway (reads) |
-| `A-OPENAI` | OpenAI API key and research budget | High | Medium | Medium | Research |
+| `A-OPENAI` | AI provider (Anthropic) API key and research budget (ID kept for stability) | High | Medium | Medium | Research |
 | `A-TELEGRAM` | Telegram Bot token, webhook secret, numeric allowlists | High | High | Medium | Approval |
 | `A-WEBAUTHN` | Passkey public credentials, RP/server material; private key on device | Critical | Critical | High | Approval, User device |
 | `A-ACCOUNT` | Account identifiers, buying power, positions, order history | High | High | Medium | Database, Execution, Data |
@@ -390,7 +390,7 @@ row remains open without owner acceptance.
 | `R-005` | `T-011`, `T-012` | Operator auth method (`DEC-018`) and retention/backup (`DEC-013`, `DEC-014`) are unresolved | Critical if Live with open remote admin | Must accept `DEC-018` (and related deploy decisions) or keep remote operator endpoints and Live disabled |
 | `R-006` | `T-009`, `T-004` | Human approves a wrong-but-valid order (social/UI mistake) | Medium | Mitigate with clear PAPER/LIVE labels and full summary; residual human error accepted; not an auth bypass |
 | `R-007` | `T-013`, `DEC-019` | Without auto-cancel, kill switch leaves working orders live during an incident | Medium (availability/exposure) | Accepted under `DEC-008` until `DEC-019`; document in runbooks (`P08-T10`) |
-| `R-008` | `T-007`, `T-014` | Prompt/tool exfiltration of non-secret portfolio context to OpenAI | Medium | Minimize fields sent; `store=false`; budget (`DEC-009`); accept residual model-provider confidentiality for research fields |
+| `R-008` | `T-007`, `T-014` | Prompt/tool exfiltration of non-secret portfolio context to the AI provider (Anthropic) | Medium | Minimize fields sent; no server-side conversation state; budget (`DEC-009`); accept residual model-provider confidentiality for research fields |
 | `R-009` | `T-006` | Telegram outage means no Paper approval → no trade | Low | Fail closed by design; accepted |
 | `R-010` | `T-015` | Host NTP failure could halt trading via fail-closed session/freshness checks | Low | Prefer safe halt over trading on bad time; accepted |
 

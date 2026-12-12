@@ -4,6 +4,8 @@
 >
 > Purpose: move ainvest from an architecture-only repository to Paper Trading, research, human approval, non-trading Robinhood integration, and eventually tightly controlled live execution. Every task card is written so that it can be assigned to an independent Codex sub-agent, Cursor Agent, or another AI coding tool.
 >
+> AI provider amendment (2026-12-12, owner): every OpenAI / `gpt-5.6-sol` / Responses API reference below is historical. The accepted configuration is Anthropic Claude `claude-opus-5-5` via Pydantic AI and the Messages API, adaptive thinking at `effort=medium`, strict structured output, no server tools, no automatic fallback; the Research identity holds `ANTHROPIC_API_KEY`. See DEC-004 / DEC-009 in `docs/decisions/README.md`.
+>
 > Safety baseline: unless a task explicitly belongs to Phase 07 and all live-trading gates have passed, every implementation must keep `TRADING_MODE=paper`, `LIVE_TRADING_ENABLED=false`, and `REQUIRE_HUMAN_APPROVAL=true`. The first release also fixes `REGULAR_TRADING_HOURS_ONLY=true` and `REQUIRE_COMPLETE_RISK_LIMITS=true`.
 
 ## 0. Repository Baseline

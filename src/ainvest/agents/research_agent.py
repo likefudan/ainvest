@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from threading import Lock
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from ainvest.agents.prompts import SYSTEM_PROMPT
 from ainvest.agents.research_capture import MAX_RUN_CAPTURE_BYTES, CapturedToolResult
@@ -379,20 +379,25 @@ class ResearchAgent:
             _RUN_LOCK.release()
 
 
-def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
-    """Exercise the real SDK only against an explicit in-memory mock transport.
+RESEARCH_MODEL_ID: Final = "claude-opus-5-5"
+
+
+def offline_messages_model(transport: "httpx.MockTransport") -> ModelPort:
+    """Exercise the real Anthropic SDK only against an explicit in-memory mock transport.
 
     No secret is read, no network transport can be supplied, no real AI switch
     is exposed. Operational credential/budget composition is a future owner gate.
     """
     import os
+    from dataclasses import replace
 
     import httpx
-    from openai import APIConnectionError, APITimeoutError, AsyncOpenAI
+    from anthropic import APIConnectionError, APITimeoutError, AsyncAnthropic
     from pydantic_ai import Agent, NativeOutput, Tool
     from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UsageLimitExceeded
-    from pydantic_ai.models.openai import OpenAIResponsesModel, OpenAIResponsesModelSettings
-    from pydantic_ai.providers.openai import OpenAIProvider
+    from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
+    from pydantic_ai.profiles.anthropic import AnthropicModelProfile
+    from pydantic_ai.providers.anthropic import AnthropicProvider
     from pydantic_ai.usage import UsageLimits
 
     if type(transport) is not httpx.MockTransport:
@@ -408,11 +413,37 @@ def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
             cause = cause.__cause__
         return False
 
+    def usage_value(value: object) -> int | None:
+        if value is None:
+            return 0
+        if type(value) is int and 0 <= value <= 1_000_000:
+            return value
+        return None
+
+    # The locked Pydantic AI release predates Claude Opus 5.5, so its name-based
+    # profile is wrong for it. Pin the documented model behaviour explicitly:
+    # structured outputs + strict tools, adaptive thinking only, effort control,
+    # no sampling parameters and no forced tool choice.
+    base_profile = AnthropicProvider.model_profile(RESEARCH_MODEL_ID)
+    if not isinstance(base_profile, AnthropicModelProfile):  # pragma: no cover - locked SDK
+        raise ValueError("unexpected Anthropic model profile")
+    profile = replace(
+        base_profile,
+        supports_json_schema_output=True,
+        anthropic_supports_adaptive_thinking=True,
+        anthropic_supports_effort=True,
+        anthropic_supports_xhigh_effort=True,
+        anthropic_disallows_budget_thinking=True,
+        anthropic_disallows_sampling_settings=True,
+        anthropic_supports_forced_tool_choice=False,
+        anthropic_supports_fast_speed=False,
+    )
+
     async def invoke(context: AgentContext) -> ModelReply:
         # The locked SDK unconditionally reads this variable in its ordinary
         # client constructor. Check presence only, before construction; never
         # read its value or mutate process-wide environment configuration.
-        if "OPENAI_CUSTOM_HEADERS" in os.environ:
+        if "ANTHROPIC_CUSTOM_HEADERS" in os.environ:
             raise ModelFailure(
                 "OFFLINE_CONFIG_UNSAFE", ModelTelemetry(requests=0, usage_complete=True)
             )
@@ -441,7 +472,7 @@ def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
 
         async def capture(response: httpx.Response) -> None:
             nonlocal input_tokens, output_tokens, usage_responses
-            request_id = response.headers.get("x-request-id")
+            request_id = response.headers.get("request-id")
             if request_id:
                 request_ids.append(request_id)
             raw = await response.aread()
@@ -453,14 +484,25 @@ def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
                     response_ids.append(response_id)
                 usage = body.get("usage")
                 if isinstance(usage, dict):
-                    incoming, outgoing = usage.get("input_tokens"), usage.get("output_tokens")
+                    # Cache reads/writes are billed input; count them so cost
+                    # guards never under-report even though caching is not
+                    # requested.
+                    parts = [
+                        usage_value(usage.get(key))
+                        for key in (
+                            "input_tokens",
+                            "cache_creation_input_tokens",
+                            "cache_read_input_tokens",
+                        )
+                    ]
+                    outgoing = usage_value(usage.get("output_tokens"))
                     if (
-                        type(incoming) is int
-                        and type(outgoing) is int
-                        and 0 <= incoming <= 1_000_000
-                        and 0 <= outgoing <= 1_000_000
+                        type(usage.get("input_tokens")) is int
+                        and type(usage.get("output_tokens")) is int
+                        and None not in parts
+                        and outgoing is not None
                     ):
-                        input_tokens += incoming
+                        input_tokens += sum(part or 0 for part in parts)
                         output_tokens += outgoing
                         usage_responses += 1
 
@@ -470,23 +512,22 @@ def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
             timeout=context.limits.duration_seconds,
             event_hooks={"request": [before], "response": [capture]},
         ) as http:
-            client = AsyncOpenAI(
+            client = AsyncAnthropic(
                 api_key="offline-placeholder-not-a-key",
-                admin_api_key="",
-                organization="",
-                project="",
-                webhook_secret="",
-                base_url="https://api.openai.com/v1",
+                webhook_key="",
+                base_url="https://api.anthropic.com",
                 http_client=http,
                 max_retries=0,
                 timeout=context.limits.duration_seconds,
             )
-            model = OpenAIResponsesModel(
-                "gpt-5.6-sol", provider=OpenAIProvider(openai_client=client)
+            model = AnthropicModel(
+                RESEARCH_MODEL_ID,
+                provider=AnthropicProvider(anthropic_client=client),
+                profile=profile,
             )
-            settings = OpenAIResponsesModelSettings(
-                openai_reasoning_effort="medium",
-                openai_store=False,
+            settings = AnthropicModelSettings(
+                anthropic_thinking={"type": "adaptive"},
+                anthropic_effort="medium",
                 parallel_tool_calls=False,
                 max_tokens=context.limits.output_tokens,
             )
@@ -537,11 +578,15 @@ def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
             except Exception as exc:
                 raise ModelFailure("MODEL_FAILED", telemetry()) from exc
             responses = [message for message in result.all_messages() if message.kind == "response"]
-            if any(
-                message.model_name != "gpt-5.6-sol"
-                or message.finish_reason != "stop"
-                or (message.provider_details or {}).get("finish_reason") != "completed"
-                for message in responses
+            if (
+                not responses
+                or any(
+                    message.model_name != RESEARCH_MODEL_ID
+                    or (message.provider_details or {}).get("finish_reason")
+                    not in ("end_turn", "tool_use")
+                    for message in responses
+                )
+                or (responses[-1].provider_details or {}).get("finish_reason") != "end_turn"
             ):
                 raise ModelFailure("MODEL_INCOMPLETE", telemetry())
             usage = result.usage
@@ -553,8 +598,8 @@ def offline_responses_model(transport: "httpx.MockTransport") -> ModelPort:
                     for message in responses
                     if message.provider_response_id
                 ),
-                input_tokens=usage.input_tokens,
-                output_tokens=usage.output_tokens,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
                 requests=usage.requests,
                 usage_complete=telemetry().usage_complete,
             )

@@ -133,13 +133,13 @@ def test_role_is_bound_once_and_cannot_be_impersonated_per_call() -> None:
 
 
 @pytest.mark.unit
-def test_research_alone_can_construct_boundary_that_reads_openai() -> None:
+def test_research_alone_can_construct_boundary_that_reads_anthropic() -> None:
     assert (
-        _service(ServiceRole.RESEARCH).probe(SecretId.OPENAI_API_KEY).status
+        _service(ServiceRole.RESEARCH).probe(SecretId.ANTHROPIC_API_KEY).status
         is SecretAccessStatus.AVAILABLE
     )
     for role in set(ServiceRole) - {ServiceRole.RESEARCH}:
-        assert _service(role).probe(SecretId.OPENAI_API_KEY).status is SecretAccessStatus.DENIED
+        assert _service(role).probe(SecretId.ANTHROPIC_API_KEY).status is SecretAccessStatus.DENIED
 
 
 @pytest.mark.unit
@@ -164,15 +164,16 @@ def test_unconfigured_role_reference_fails_before_provider_call() -> None:
     references: dict[SecretId, SecretRef] = {
         secret_id: reference
         for secret_id, reference in _REFERENCES.items()
-        if secret_id is not SecretId.OPENAI_API_KEY
+        if secret_id is not SecretId.ANTHROPIC_API_KEY
     }
     service = _service(references=references)
 
     assert (
-        service.probe(SecretId.OPENAI_API_KEY).status is SecretAccessStatus.REFERENCE_UNCONFIGURED
+        service.probe(SecretId.ANTHROPIC_API_KEY).status
+        is SecretAccessStatus.REFERENCE_UNCONFIGURED
     )
     with pytest.raises(SecretAccessError, match="reference_unconfigured"):
-        service.get(SecretId.OPENAI_API_KEY)
+        service.get(SecretId.ANTHROPIC_API_KEY)
 
 
 @pytest.mark.unit
@@ -182,7 +183,7 @@ def test_unconfigured_role_reference_fails_before_provider_call() -> None:
         (
             MemorySecretProvider(
                 {},
-                allowed_references={_REF_NAMES[SecretId.OPENAI_API_KEY]},
+                allowed_references={_REF_NAMES[SecretId.ANTHROPIC_API_KEY]},
             ),
             SecretAccessStatus.MISSING,
         ),
@@ -196,9 +197,9 @@ def test_missing_permission_denied_and_unavailable_providers_fail_closed(
 ) -> None:
     service = _service(provider=provider)
 
-    assert service.probe(SecretId.OPENAI_API_KEY).status is expected
+    assert service.probe(SecretId.ANTHROPIC_API_KEY).status is expected
     with pytest.raises(SecretAccessError) as caught:
-        service.get(SecretId.OPENAI_API_KEY)
+        service.get(SecretId.ANTHROPIC_API_KEY)
     assert caught.value.probe.status is expected
 
 
@@ -220,7 +221,7 @@ class _SpyMapping(Mapping[str, str]):
 
 @pytest.mark.unit
 def test_development_probe_uses_key_metadata_without_fetching_or_truth_testing() -> None:
-    secret_id = SecretId.OPENAI_API_KEY
+    secret_id = SecretId.ANTHROPIC_API_KEY
     provider_reference = _REF_NAMES[secret_id]
     environment_key = "AINVEST_TEST_RESEARCH_VALUE"
     source = _SpyMapping({environment_key: _sentinel(secret_id)})
@@ -239,7 +240,7 @@ def test_development_probe_uses_key_metadata_without_fetching_or_truth_testing()
 
 @pytest.mark.unit
 def test_memory_probe_does_not_fetch_wrapped_value() -> None:
-    secret_id = SecretId.OPENAI_API_KEY
+    secret_id = SecretId.ANTHROPIC_API_KEY
     provider_reference = _REF_NAMES[secret_id]
     source = _SpyMapping({provider_reference: _sentinel(secret_id)})
     provider = MemorySecretProvider(source, allowed_references={provider_reference})
@@ -252,7 +253,7 @@ def test_memory_probe_does_not_fetch_wrapped_value() -> None:
 
 @pytest.mark.unit
 def test_development_read_validates_empty_or_disappearing_values_without_leak() -> None:
-    secret_id = SecretId.OPENAI_API_KEY
+    secret_id = SecretId.ANTHROPIC_API_KEY
     provider_reference = _REF_NAMES[secret_id]
     environment_key = "AINVEST_TEST_RESEARCH_VALUE"
     source = _SpyMapping({environment_key: ""})
@@ -294,10 +295,10 @@ def test_reference_based_rotation_changes_value_without_service_or_reference_cha
 
 @pytest.mark.unit
 def test_secret_value_and_reference_never_render_sensitive_material() -> None:
-    plaintext = _sentinel(SecretId.OPENAI_API_KEY)
-    provider_location = _REF_NAMES[SecretId.OPENAI_API_KEY]
+    plaintext = _sentinel(SecretId.ANTHROPIC_API_KEY)
+    provider_location = _REF_NAMES[SecretId.ANTHROPIC_API_KEY]
     value = SecretValue(plaintext)
-    reference = _REFERENCES[SecretId.OPENAI_API_KEY]
+    reference = _REFERENCES[SecretId.ANTHROPIC_API_KEY]
 
     rendered = (str(value), repr(value), str(reference), repr(reference))
     assert_no_plaintext_secrets(rendered, [plaintext, provider_location])
@@ -308,8 +309,8 @@ def test_secret_value_and_reference_never_render_sensitive_material() -> None:
 @pytest.mark.parametrize(
     "holder",
     [
-        SecretValue(_sentinel(SecretId.OPENAI_API_KEY)),
-        _REFERENCES[SecretId.OPENAI_API_KEY],
+        SecretValue(_sentinel(SecretId.ANTHROPIC_API_KEY)),
+        _REFERENCES[SecretId.ANTHROPIC_API_KEY],
     ],
 )
 def test_value_and_reference_block_json_pickle_and_copy(holder: object) -> None:
@@ -332,8 +333,8 @@ def test_value_and_reference_block_json_pickle_and_copy(holder: object) -> None:
 
 @pytest.mark.unit
 def test_provider_holders_block_copy_pickle_and_state_exposure() -> None:
-    plaintext = _sentinel(SecretId.OPENAI_API_KEY)
-    provider_reference = _REF_NAMES[SecretId.OPENAI_API_KEY]
+    plaintext = _sentinel(SecretId.ANTHROPIC_API_KEY)
+    provider_reference = _REF_NAMES[SecretId.ANTHROPIC_API_KEY]
     environment_key = "AINVEST_TEST_RESEARCH_VALUE"
     providers = (
         MemorySecretProvider(
@@ -383,7 +384,7 @@ def test_audit_and_structured_logging_redact_secret_values() -> None:
 
 @pytest.mark.unit
 def test_provider_failure_has_no_cause_context_or_plaintext_in_exception_log() -> None:
-    plaintext = _sentinel(SecretId.OPENAI_API_KEY)
+    plaintext = _sentinel(SecretId.ANTHROPIC_API_KEY)
 
     class LeakyProvider:
         def probe(self, reference: SecretRef) -> ProviderSecretStatus:
@@ -395,12 +396,12 @@ def test_provider_failure_has_no_cause_context_or_plaintext_in_exception_log() -
             raise RuntimeError(plaintext)
 
     service = _service(provider=LeakyProvider())
-    assert service.probe(SecretId.OPENAI_API_KEY).status is SecretAccessStatus.PROVIDER_ERROR
+    assert service.probe(SecretId.ANTHROPIC_API_KEY).status is SecretAccessStatus.PROVIDER_ERROR
 
     stream = StringIO()
     configure_logging(stream=stream, environment="test")
     try:
-        service.get(SecretId.OPENAI_API_KEY)
+        service.get(SecretId.ANTHROPIC_API_KEY)
     except SecretAccessError as error:
         assert error.probe.status is SecretAccessStatus.PROVIDER_ERROR
         assert error.__cause__ is None
@@ -427,14 +428,14 @@ def test_hostile_unhashable_or_foreign_probe_status_fails_closed(
             raise AssertionError("read is not part of this test")
 
     assert (
-        _service(provider=HostileStatusProvider()).probe(SecretId.OPENAI_API_KEY).status
+        _service(provider=HostileStatusProvider()).probe(SecretId.ANTHROPIC_API_KEY).status
         is SecretAccessStatus.PROVIDER_ERROR
     )
 
 
 @pytest.mark.unit
 def test_poisoned_provider_error_status_and_message_are_not_observed() -> None:
-    plaintext = _sentinel(SecretId.OPENAI_API_KEY)
+    plaintext = _sentinel(SecretId.ANTHROPIC_API_KEY)
 
     class PoisonedProviderError(SecretProviderError):
         @property
@@ -454,7 +455,7 @@ def test_poisoned_provider_error_status_and_message_are_not_observed() -> None:
             raise PoisonedProviderError(ProviderSecretStatus.MISSING)
 
     with pytest.raises(SecretAccessError) as caught:
-        _service(provider=PoisonedProvider()).get(SecretId.OPENAI_API_KEY)
+        _service(provider=PoisonedProvider()).get(SecretId.ANTHROPIC_API_KEY)
 
     assert caught.value.probe.status is SecretAccessStatus.PROVIDER_ERROR
     assert caught.value.__cause__ is None
@@ -477,7 +478,7 @@ def test_exact_provider_error_with_mutated_unhashable_status_fails_closed() -> N
             raise error
 
     with pytest.raises(SecretAccessError) as caught:
-        _service(provider=MutatedStatusProvider()).get(SecretId.OPENAI_API_KEY)
+        _service(provider=MutatedStatusProvider()).get(SecretId.ANTHROPIC_API_KEY)
     assert caught.value.probe.status is SecretAccessStatus.PROVIDER_ERROR
 
 
@@ -490,10 +491,10 @@ def test_provider_returning_raw_value_fails_closed() -> None:
 
         def read(self, reference: SecretRef) -> Any:
             del reference
-            return _sentinel(SecretId.OPENAI_API_KEY)
+            return _sentinel(SecretId.ANTHROPIC_API_KEY)
 
     with pytest.raises(SecretAccessError) as caught:
-        _service(provider=InvalidProvider()).get(SecretId.OPENAI_API_KEY)
+        _service(provider=InvalidProvider()).get(SecretId.ANTHROPIC_API_KEY)
     assert caught.value.probe.status is SecretAccessStatus.PROVIDER_ERROR
 
 
@@ -521,10 +522,10 @@ def test_provider_returning_hostile_secret_value_subclass_fails_closed() -> None
 
         def read(self, reference: SecretRef) -> SecretValue:
             del reference
-            return HostileSecretValue(_sentinel(SecretId.OPENAI_API_KEY))
+            return HostileSecretValue(_sentinel(SecretId.ANTHROPIC_API_KEY))
 
     with pytest.raises(SecretAccessError) as caught:
-        _service(provider=HostileValueProvider()).get(SecretId.OPENAI_API_KEY)
+        _service(provider=HostileValueProvider()).get(SecretId.ANTHROPIC_API_KEY)
 
     assert caught.value.probe.status is SecretAccessStatus.PROVIDER_ERROR
     assert calls == []
@@ -538,7 +539,7 @@ def test_registry_and_providers_reject_hostile_secret_reference_runtime_types() 
         @property
         def secret_id(self) -> SecretId:
             calls.append("secret_id")
-            return SecretId.OPENAI_API_KEY
+            return SecretId.ANTHROPIC_API_KEY
 
         @property
         def provider_reference(self) -> str:
@@ -557,14 +558,14 @@ def test_registry_and_providers_reject_hostile_secret_reference_runtime_types() 
             raise AssertionError("duck reference must not be inspected")
 
     hostile = HostileSecretRef(
-        SecretId.OPENAI_API_KEY,
-        _REF_NAMES[SecretId.OPENAI_API_KEY],
+        SecretId.ANTHROPIC_API_KEY,
+        _REF_NAMES[SecretId.ANTHROPIC_API_KEY],
     )
     duck = cast(SecretRef, DuckReference())
 
     for reference in (hostile, duck):
         with pytest.raises(ValueError, match="exact SecretRef"):
-            _service(references={SecretId.OPENAI_API_KEY: reference})
+            _service(references={SecretId.ANTHROPIC_API_KEY: reference})
 
         for provider in (
             _provider_for_all(),
@@ -585,9 +586,9 @@ def test_registry_and_providers_reject_hostile_secret_reference_runtime_types() 
 
 @pytest.mark.unit
 def test_development_environment_provider_requires_explicit_safe_environment() -> None:
-    provider_reference = _REF_NAMES[SecretId.OPENAI_API_KEY]
+    provider_reference = _REF_NAMES[SecretId.ANTHROPIC_API_KEY]
     environment_key = "AINVEST_TEST_RESEARCH_VALUE"
-    environment = {environment_key: _sentinel(SecretId.OPENAI_API_KEY)}
+    environment = {environment_key: _sentinel(SecretId.ANTHROPIC_API_KEY)}
 
     provider = DevelopmentEnvironmentSecretProvider(
         environment,
@@ -595,7 +596,7 @@ def test_development_environment_provider_requires_explicit_safe_environment() -
         deployment_environment="development",
     )
     assert (
-        _service(provider=provider).get(SecretId.OPENAI_API_KEY).reveal()
+        _service(provider=provider).get(SecretId.ANTHROPIC_API_KEY).reveal()
         == environment[environment_key]
     )
 
@@ -611,9 +612,9 @@ def test_development_environment_provider_requires_explicit_safe_environment() -
 def test_process_environment_access_requires_explicit_factory(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    provider_reference = _REF_NAMES[SecretId.OPENAI_API_KEY]
+    provider_reference = _REF_NAMES[SecretId.ANTHROPIC_API_KEY]
     environment_key = "AINVEST_TEST_EXPLICIT_DEVELOPMENT_VALUE"
-    plaintext = _sentinel(SecretId.OPENAI_API_KEY)
+    plaintext = _sentinel(SecretId.ANTHROPIC_API_KEY)
     monkeypatch.setenv(environment_key, plaintext)
 
     provider = DevelopmentEnvironmentSecretProvider.from_process_environment(
@@ -621,7 +622,7 @@ def test_process_environment_access_requires_explicit_factory(
         deployment_environment="development",
     )
 
-    assert _service(provider=provider).get(SecretId.OPENAI_API_KEY).reveal() == plaintext
+    assert _service(provider=provider).get(SecretId.ANTHROPIC_API_KEY).reveal() == plaintext
 
 
 @pytest.mark.unit
@@ -629,9 +630,9 @@ def test_reference_registry_rejects_mismatched_logical_id() -> None:
     with pytest.raises(ValueError, match="does not match"):
         _service(
             references={
-                SecretId.OPENAI_API_KEY: SecretRef(
+                SecretId.ANTHROPIC_API_KEY: SecretRef(
                     SecretId.TELEGRAM_BOT_TOKEN,
-                    _REF_NAMES[SecretId.OPENAI_API_KEY],
+                    _REF_NAMES[SecretId.ANTHROPIC_API_KEY],
                 )
             }
         )

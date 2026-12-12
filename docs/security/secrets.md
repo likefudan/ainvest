@@ -42,8 +42,8 @@ their absence keeps production secret access unavailable.
 
 | Service role | Allowed logical secrets | Explicitly excluded |
 |---|---|---|
-| Research | OpenAI API, external research-provider credential, Research-scoped database credential | Telegram/WebAuthn, Robinhood read/write, Approval database |
-| Approval | Telegram Bot, Telegram webhook, WebAuthn server, Approval-scoped database credential | OpenAI, research provider/database, Robinhood read/write |
+| Research | Anthropic API, external research-provider credential, Research-scoped database credential | Telegram/WebAuthn, Robinhood read/write, Approval database |
+| Approval | Telegram Bot, Telegram webhook, WebAuthn server, Approval-scoped database credential | Anthropic, research provider/database, Robinhood read/write |
 | Read Broker | Robinhood read credential only | Robinhood write and every Research/Approval secret |
 | Write Broker | Robinhood write credential only | Robinhood read and every Research/Approval secret |
 

@@ -122,7 +122,7 @@ contact identity or public requests.
 Real-source acceptance still needs a legitimate owner-supplied contact identity
 and an explicitly verified company/instrument mapping. Do not enable a research
 runner or call SEC simply because this module was imported. No staging poller,
-OpenAI budget, strategy, risk limit or Live switch is changed by this task.
+AI budget, strategy, risk limit or Live switch is changed by this task.
 
 ## Research composition
 

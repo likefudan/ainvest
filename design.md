@@ -190,22 +190,21 @@ Research Agent 访问 Robinhood 数据时只能调用 Non-Trading Gateway 的版
 
 首版 AI 调用固定为：
 
-- 供应商和模型：OpenAI `gpt-5.6-sol`
-- 调用接口：OpenAI Responses API，通过 Pydantic AI 适配
-- 推理强度：`medium`
-- 状态策略：每次研究任务独立调用并设置 `store=false`，不依赖服务端长对话状态
+- 供应商和模型：Anthropic Claude `claude-opus-5-5`（2026-12-12 由 OpenAI `gpt-5.6-sol` 改为 Claude，见 DEC-004/DEC-009）
+- 调用接口：Anthropic Messages API，通过 Pydantic AI 适配（官方 `anthropic` SDK）
+- 推理强度：adaptive thinking，`effort=medium`
+- 状态策略：每次研究任务独立调用，不依赖服务端长对话状态（不使用 message thread 或 compaction）
 - 输出方式：使用严格 JSON Schema 生成研究叙事，再由 Pydantic 验证并组装 `ResearchPacket`
-- 工具策略：只允许调用 ainvest 的只读确定性工具；关闭模型内置网页搜索，不向模型暴露原始 Robinhood MCP、通用 capability 调用或任何非交易 mutation
-- 降级策略：不自动切换到其他模型；只对明确的瞬时网络或限流错误最多重试一次
+- 工具策略：只允许调用 ainvest 的只读确定性工具；关闭模型服务端工具（网页搜索/抓取、代码执行、MCP），不向模型暴露原始 Robinhood MCP、通用 capability 调用或任何非交易 mutation
+- 降级策略：不自动切换到其他模型（包括 Anthropic 服务端 `fallbacks`）；只对明确的瞬时网络或限流错误最多重试一次
 
 模型超时、拒绝、输出不符合 schema、引用不存在的证据或达到重试上限时，本次研究运行失败，不产生可供策略使用的完整 `ResearchPacket`。每次调用必须记录模型 ID、请求 ID、prompt 版本、工具 schema 版本、token 用量和输入输出摘要；不得向模型发送账户号码、凭据或完成研究所不需要的个人信息。
 
 参考：
 
-- [OpenAI GPT-5.6 model guide](https://developers.openai.com/api/docs/guides/latest-model)
-- [OpenAI Responses API migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses)
-- [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
-- [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data#v1responses)
+- [Claude models overview](https://platform.claude.com/docs/en/about-claude/models/overview)
+- [Claude structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
+- [Claude adaptive thinking and effort](https://platform.claude.com/docs/en/build-with-claude/effort)
 
 ### 5.3 Strategy Engine
 
@@ -747,7 +746,7 @@ stateDiagram-v2
 
 | 能力 | 首选组件 | 说明 |
 |---|---|---|
-| Agent 与结构化输出 | [Pydantic AI](https://github.com/pydantic/pydantic-ai) + OpenAI Responses API | 首版固定 `gpt-5.6-sol`、`medium`、`store=false` 和严格结构化输出 |
+| Agent 与结构化输出 | [Pydantic AI](https://github.com/pydantic/pydantic-ai) + Anthropic Messages API | 首版固定 `claude-opus-5-5`、`effort=medium` 和严格结构化输出 |
 | 数据协议与配置 | [Pydantic](https://github.com/pydantic/pydantic) | 领域模型、验证与 JSON Schema |
 | 默认行情与标准化基本面 | Robinhood 官方 Trading MCP | 实盘唯一报价源；也优先复用官方历史行情、基本面、指标和账户工具 |
 | 原始申报与监管事件 | [EdgarTools](https://github.com/dgunning/edgartools) + SEC EDGAR | 10-K、10-Q、8-K、Form 4、XBRL 和可引用证据 |
@@ -828,7 +827,7 @@ ainvest/
 
 敏感信息不得进入 Git：
 
-- OpenAI API key
+- Anthropic API key（只存在 macOS Keychain / 运行时密钥存储）
 - Telegram Bot token
 - Telegram webhook secret
 - Operator authentication client secret 或 service credential
@@ -1013,8 +1012,8 @@ REQUIRE_COMPLETE_RISK_LIMITS=true
 | 策略输出 | 交易意图与目标仓位，不直接生成 Broker 订单 |
 | 策略隔离 | 独立工作进程、无凭据、默认无网络 |
 | 手机通知 | Telegram Bot 私聊 |
-| AI 供应商和模型 | OpenAI `gpt-5.6-sol` |
-| AI 调用方式 | Pydantic AI + Responses API；`medium`、`store=false`、严格结构化输出、关闭内置网页搜索、不自动切换模型 |
+| AI 供应商和模型 | Anthropic Claude `claude-opus-5-5` |
+| AI 调用方式 | Pydantic AI + Messages API；adaptive thinking `effort=medium`、严格结构化输出、关闭服务端工具、不自动切换模型 |
 | 首版 Paper 审批 | Telegram 私聊中绑定 proposal/order_hash 的一次性按钮；`approval_method=telegram`、`approval_scope=paper` |
 | Telegram 身份 | staging/production 独立 Bot；只信任数值型 `user_id` 和私聊 `chat_id`，不以 username 鉴权 |
 | 首版审批部署 | 使用单实例长轮询；不要求公网审批域名或 Passkey |
@@ -1041,7 +1040,7 @@ REQUIRE_COMPLETE_RISK_LIMITS=true
 
 首版 Paper Trading 开始前仍需由账户持有人提供或确定：
 
-- OpenAI API 项目凭据和月度预算上限
+- Anthropic API key（月度预算 USD 20 已批准）
 - 创建 staging/production Telegram Bot，并为每个环境提供正整数型 expected Bot ID
   和绑定的数值型 `(user_id, private_chat_id)` 私聊收件人记录；Bot token 只进入
   secret 存储，真实 token/ID 不写入文档或示例

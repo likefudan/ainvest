@@ -1,33 +1,40 @@
 # Bounded research narrative agent
 
-P04-T6 implements an offline library, not an enabled AI service. DEC-004 fixes
-OpenAI `gpt-5.6-sol`, Pydantic AI and Responses, `medium` reasoning,
-`store=false`, strict native JSON Schema, no built-in tools and no fallback.
-DEC-009 still requires the owner to provision a project/key and approve a monthly
-budget. The default agent returns `AI_DISABLED`; no credential is read from the
+P04-T6 implements an offline library, not an enabled AI service. DEC-004
+(provider amended 2026-12-12) fixes Anthropic Claude `claude-opus-5-5`, Pydantic AI
+and the Messages API, adaptive thinking at `effort=medium`, strict native JSON
+Schema output, strict tools, no built-in/server tools and no fallback (including
+Anthropic server-side `fallbacks`). DEC-009 still requires the owner to provision
+an Anthropic key (USD 20/month budget already approved). The default agent returns `AI_DISABLED`; no credential is read from the
 environment, secret storage or staging configuration. There is no activation CLI.
 
-The API contract follows the official [Responses migration guide](https://developers.openai.com/api/docs/guides/migrate-to-responses),
-[Structured Outputs guide](https://developers.openai.com/api/docs/guides/structured-outputs)
-and [strict function calling requirements](https://developers.openai.com/api/docs/guides/function-calling#strict-mode).
-The locked Pydantic AI 1.107.1 and OpenAI 2.48.0 SDKs are exercised with an explicit
+The API contract follows Anthropic's Messages API with
+[structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
+(`output_config.format` plus `strict: true` tools) and adaptive thinking.
+The locked Pydantic AI 1.107.12 release predates Claude Opus 5.5, so the adapter
+pins an explicit model profile for it: JSON Schema output and strict tools,
+adaptive thinking only, effort control, no sampling parameters and no forced tool
+choice (Opus 5.5 rejects `tool_choice` `any`/`tool`). Thinking blocks are replayed
+unchanged within one attempt. A `refusal`, `max_tokens` or any non-`end_turn`
+final stop reason yields `MODEL_INCOMPLETE`; a different reported model is rejected.
+The locked Pydantic AI 1.107.12 and Anthropic 0.125.0 SDKs are exercised with an explicit
 in-memory `httpx.MockTransport`; the adapter refuses any other transport type,
 uses a synthetic placeholder, disables ambient proxy configuration and SDK retries,
 and never establishes a provider network connection. Existing locked versions
 are also installed in development for unskipped SDK contract tests; core-only
 deployments still need no research SDK.
 
-The offline constructor supplies explicit empty admin/organization/project/webhook
-selectors and a fixed URL/key, so SDK environment fallbacks are not used. The
-locked SDK otherwise reads `OPENAI_CUSTOM_HEADERS` unconditionally; if that
+The offline constructor supplies an explicit key, empty webhook key and fixed
+base URL, so SDK environment and `ant auth` profile fallbacks are not used. The
+locked SDK otherwise reads `ANTHROPIC_CUSTOM_HEADERS` unconditionally; if that
 variable is present the adapter returns `OFFLINE_CONFIG_UNSAFE` before constructing
 the SDK, without reading its value or changing the process environment. This
 presence check is repeated at invocation, not only when creating the adapter.
 
 ## Independent context and read boundary
 
-Each attempt constructs a new Pydantic AI agent with no message history,
-`previous_response_id` or server conversation identifier. Local messages inside
+Each attempt constructs a new Pydantic AI agent with no message history and no
+server-side conversation state (no message `thread`, no compaction). Local messages inside
 one attempt retain tool results so the model can cite them. Nine strict,
 parameter-free named functions are exposed: quote, price book, history,
 indicators, filings, fundamentals, news, concentration and buying power. Instrument, cutoff

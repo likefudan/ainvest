@@ -59,7 +59,7 @@ class ResearchLimits(DomainModel):
 
 class ModelReply(DomainModel):
     schema_version: Literal["1.0"] = "1.0"
-    model_id: Literal["gpt-5.6-sol"] = "gpt-5.6-sol"
+    model_id: Literal["claude-opus-5-5"] = "claude-opus-5-5"
     output_json: Annotated[str, StringConstraints(max_length=65_536)]
     request_ids: Annotated[tuple[ProviderId, ...], Field(min_length=1, max_length=8)]
     response_ids: Annotated[tuple[ProviderId, ...], Field(min_length=1, max_length=8)]
@@ -93,7 +93,7 @@ class ModelTelemetry(DomainModel):
 class ResearchRunRecord(DomainModel):
     schema_version: Literal["1.0"] = "1.0"
     run_id: StableId
-    model_id: Literal["gpt-5.6-sol"] = "gpt-5.6-sol"
+    model_id: Literal["claude-opus-5-5"] = "claude-opus-5-5"
     prompt_version: Literal["research-narrative-v1"] = "research-narrative-v1"
     tool_schema_version: Literal["research-tools-v1"] = "research-tools-v1"
     prompt_digest: Digest
