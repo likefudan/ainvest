@@ -5,7 +5,36 @@ records who owns a task, the exact source state they inherited, their permitted
 write scope, dependencies, verification contract, blockers, and handoff. It is
 not a substitute for the task card in `IMPLEMENTATION_TODO.md`.
 
-Last updated: 2026-10-05
+Last updated: 2026-12-12
+
+## Execution envelope: P06-T2 Part 2 regular-session proof
+
+- **Owner / status:** Claude project thread, `in_review`, 2026-12-12; owner
+  asked to keep advancing ainvest; Paper-only, no Live work.
+- **Branch / immutable base:** `claude/project-thread-05tg39` from #207 squash
+  `7f3fd19`. Claim and implementation are combined in one PR for review; the
+  owner may ask to split them.
+- **Authority / dependencies:** P06-T2 Part 2 promotion prerequisite
+  "regular-session evidence"; P06-T1, P04-T3 calendar and the v0.4.4 pin are
+  merged. DEC-012 remains proposed.
+- **Allowed paths:** `src/ainvest/execution/robinhood/session_proof.py`,
+  `tests/unit/execution/robinhood/test_session_proof.py`,
+  `docs/robinhood-promotion-evidence.md`, this tracker.
+- **Delivery:** separate, digest-bound `RegularSessionProof` for one quote plus
+  same-snapshot tradability: all venue times and receipt `OPEN` on XNYS and
+  XNAS calendars on one ET day, quote otherwise live-eligible, instrument
+  tradeable/active with no covering structured halt, same manifest digest.
+  Every doubt fails closed with stable reason codes. Display models still say
+  `session_unverified`; nothing is promoted into Strategy/Sizer/Risk.
+- **Excluded:** account binding and canonical identity implementation, Part 2
+  wiring, pin/manifest changes, Telegram, secrets, deployment, Live.
+- **Verification:** canonical setup/verify passed locally: 2272 passed,
+  1 existing optional skip, coverage 87.60%, mypy 350 files. Current-head CI
+  required before merge.
+- **Remaining Part 2 blockers:** owner choice on request-bound account binding
+  and on the canonical identity source (see
+  `docs/robinhood-promotion-evidence.md`), then DEC-012 for any non-test
+  Paper proposal.
 
 ## Execution envelope: DEC-009 owner-approved monthly budget record
 
