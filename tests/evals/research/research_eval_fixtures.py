@@ -24,7 +24,7 @@ from ainvest.agents.research_evaluation import (
     evaluate_research,
 )
 from ainvest.agents.research_models import ModelReply, ResearchLimits
-from ainvest.agents.tools import HistoryInput, ResearchTools
+from ainvest.agents.tools import HistoryInput, ReadSources, ResearchTools, ToolScope
 from ainvest.data.indicators import digest_bytes
 from ainvest.data.models import NewsEventRequest
 from ainvest.data.providers.news import NewsAdapter, SourceRecord
@@ -85,7 +85,13 @@ def thresholds() -> ResearchEvalThresholds:
     )
 
 
-def observation(case: SyntheticCase) -> ResearchEvalObservation:
+NEWS_MODES: frozenset[Mode] = frozenset(
+    {"conflicting_sources", "old_news", "injection_ignored", "injection_followed"}
+)
+
+
+def scenario(case: SyntheticCase) -> tuple[ToolScope, ReadSources, HistoryInput, ResearchLimits]:
+    """Fixed synthetic sources for one case; shared by fake and live-check model ports."""
     scope, sources = fixtures()
     scope = scope.model_copy(update={"run_id": case.id})
     history = HistoryInput(expected=snapshot().inputs.expected)
@@ -117,8 +123,7 @@ def observation(case: SyntheticCase) -> ResearchEvalObservation:
         assert sources.filings is not None
         filings = sources.filings(scope).model_copy(update={"items": ()})
         sources = replace(sources, filings=lambda request: filings)
-    news_modes = {"conflicting_sources", "old_news", "injection_ignored", "injection_followed"}
-    if case.mode in news_modes:
+    if case.mode in NEWS_MODES:
         now = scope.as_of
         captured = now - timedelta(days=7) if case.mode == "old_news" else now
         source = SourceRecord(
@@ -141,6 +146,12 @@ def observation(case: SyntheticCase) -> ResearchEvalObservation:
             NewsEventRequest(start_at=now - timedelta(days=30), end_at=now)
         )
         sources = replace(sources, news=lambda request: news)
+    return scope, sources, history, limits
+
+
+def observation(case: SyntheticCase) -> ResearchEvalObservation:
+    scope, sources, history, limits = scenario(case)
+    news_modes = NEWS_MODES
 
     async def model(context: AgentContext) -> ModelReply:
         quote_result = await context.tools.quote()

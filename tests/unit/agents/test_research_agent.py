@@ -55,7 +55,7 @@ def test_valid_extract_requires_same_run_returned_evidence() -> None:
     result = run(model)
     assert result.status == "complete"
     assert result.narrative is not None
-    assert result.record.model_id == "gpt-5.6-sol"
+    assert result.record.model_id == "claude-opus-5-5"
     assert result.record.request_ids == ("req_offline_001",)
     assert result.record.tool_output_digests
     assert not hasattr(result, "packet")

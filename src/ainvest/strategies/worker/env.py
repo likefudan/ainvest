@@ -1,7 +1,7 @@
 """Environment scrubbing for strategy worker child processes.
 
-Workers must never inherit broker, OpenAI, Telegram, database, or Passkey
-credentials from the host process environment. Host ``HOME`` / temp paths are
+Workers must never inherit broker, AI provider (Anthropic/OpenAI), Telegram,
+database, or Passkey credentials from the host process environment. Host ``HOME`` / temp paths are
 also withheld so ``Path.home()`` cannot read ``~/.env`` or cloud credential
 files; the runner binds those variables to the isolated worker workdir.
 """
@@ -87,6 +87,8 @@ _DENIED_SUBSTRINGS: Final[tuple[re.Pattern[str], ...]] = tuple(
         r"DB_URL",
         r"DSN",
         r"OPENAI",
+        r"ANTHROPIC",
+        r"CLAUDE",
         r"TELEGRAM",
         r"ROBINHOOD",
         r"BROKER",

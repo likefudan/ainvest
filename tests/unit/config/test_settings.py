@@ -55,11 +55,10 @@ def test_missing_optional_config_starts_paper_safe() -> None:
     assert settings.require_human_approval is True
     assert settings.regular_trading_hours_only is True
     assert settings.require_complete_risk_limits is True
-    assert settings.ai.provider == "openai"
-    assert settings.ai.model == "gpt-5.6-sol"
-    assert settings.ai.api == "responses"
-    assert settings.ai.reasoning_effort == "medium"
-    assert settings.ai.store is False
+    assert settings.ai.provider == "anthropic"
+    assert settings.ai.model == "claude-opus-5-5"
+    assert settings.ai.api == "messages"
+    assert settings.ai.effort == "medium"
     assert settings.ai.builtin_web_search is False
     assert settings.ai.model_fallback is False
     assert settings.ai.max_attempts == 2
@@ -428,10 +427,12 @@ def test_telegram_rejects_live_scope_and_webhook() -> None:
 def test_ai_defaults_and_locked_policy() -> None:
     """AI defaults match DEC-004 and reject unsafe toggles."""
     ai = AISettings()
-    assert ai.model == "gpt-5.6-sol"
+    assert ai.model == "claude-opus-5-5"
     assert ai.max_attempts == 2
     with pytest.raises(ValidationError):
-        AISettings(store=True)
+        AISettings(provider="openai")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        AISettings(effort="max")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         AISettings(builtin_web_search=True)
     with pytest.raises(ValidationError):
@@ -439,7 +440,7 @@ def test_ai_defaults_and_locked_policy() -> None:
     with pytest.raises(ValidationError):
         AISettings(max_attempts=3)
     with pytest.raises(ValidationError):
-        AISettings(model="gpt-other")
+        AISettings(model="claude-other")
 
 
 @pytest.mark.unit
@@ -449,14 +450,14 @@ def test_secret_repr_redaction() -> None:
         environ={},
         env_file=None,
         database_password=SecretStr("super-secret-db-password"),
-        ai=AISettings(openai_api_key=SecretStr("sk-secret-openai-key")),
+        ai=AISettings(anthropic_api_key=SecretStr("sk-ant-secret-anthropic-key")),
         telegram_staging=TelegramBotSettings(
             bot_token=SecretStr("123456789:AASecretTelegramTokenValue_____"),
         ),
     )
     rendered = repr(settings)
     assert "super-secret-db-password" not in rendered
-    assert "sk-secret-openai-key" not in rendered
+    assert "sk-ant-secret-anthropic-key" not in rendered
     assert "AASecretTelegramTokenValue" not in rendered
 
 
@@ -535,7 +536,7 @@ def test_settings_repr_hides_secret_fields_on_model() -> None:
     """Field(repr=False) keeps secret attribute values out of Settings.repr."""
     field = Settings.model_fields["database_password"]
     assert field.repr is False
-    ai_key = AISettings.model_fields["openai_api_key"]
+    ai_key = AISettings.model_fields["anthropic_api_key"]
     assert ai_key.repr is False
     bot_token = TelegramBotSettings.model_fields["bot_token"]
     assert bot_token.repr is False

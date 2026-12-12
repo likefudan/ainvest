@@ -26,7 +26,7 @@ research = [
     "numpy>=2,<3",
     "httpx>=0.28,<1",
     "pandas-market-calendars>=5,<6",
-    "pydantic-ai-slim[openai]>=1,<2",
+    "pydantic-ai-slim[anthropic]>=1,<2",
 ]
 offline-data = [
     "yfinance>=0.2.65,<1",
@@ -69,7 +69,7 @@ observability = [
 [dependency-groups]
 dev = [
     "TA-Lib>=0.8.1,<0.9",
-    "pydantic-ai-slim[openai]>=1,<2",
+    "pydantic-ai-slim[anthropic]>=1,<2",
     "pandas-market-calendars>=5,<6",
     "mypy>=2.3.0,<3",
     "pip>=26.2,<27",

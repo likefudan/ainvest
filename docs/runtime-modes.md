@@ -28,7 +28,7 @@ or uncertain inputs always produce no trade.
 
 The same matrix also limits secret classes:
 
-- Research: OpenAI and external read-only data-provider secrets.
+- Research: Anthropic (Claude) and external read-only data-provider secrets.
 - Paper: Research secrets, Telegram Bot, and the optional Robinhood
   read-broker authorization. Robinhood issues no read-only scope; that
   credential is trading-capable and is restrained by the Non-Trading Gateway's

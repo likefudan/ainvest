@@ -13,15 +13,15 @@ gates are satisfied.
 
 | Domain ID | Name | May hold | Must not hold | May initiate funds action? |
 |---|---|---|---|---|
-| `TD-DATA` | Data | Read-normalized market/news/calendar snapshots; optional offline adapters | Broker write credentials; OpenAI key; approval nonces | No |
-| `TD-RESEARCH` | Research | OpenAI API key (Research identity only); deterministic tool outputs; `ResearchPacket` | Broker write credentials; Telegram Bot token; WebAuthn private material; raw MCP write session | No |
+| `TD-DATA` | Data | Read-normalized market/news/calendar snapshots; optional offline adapters | Broker write credentials; AI provider (Anthropic) key; approval nonces | No |
+| `TD-RESEARCH` | Research | Anthropic API key (Research identity only); deterministic tool outputs; `ResearchPacket` | Broker write credentials; Telegram Bot token; WebAuthn private material; raw MCP write session | No |
 | `TD-STRATEGY` | Strategy Worker | Immutable research/portfolio snapshot; strategy params; `TradeSignal` | Any secret; network to broker/AI/Telegram; mutable shared process state across strategies | No |
 | `TD-RISK` | Risk | Risk limits config; quotes/portfolio for evaluation; `RiskDecision` | Broker write credentials; approval tokens; operator credentials | No (veto only) |
-| `TD-APPROVAL` | Approval API | Telegram Bot token (Approval identity); challenge hashes; WebAuthn public credentials and server challenges; Paper/Live approval events | Robinhood write credentials; strategy code execution; OpenAI key | No (authorization only) |
-| `TD-EXECUTION` | Execution | Paper broker state; Robinhood write MCP session (live only, isolated); idempotency keys | OpenAI key; Telegram Bot token; strategy packages; raw approval nonces | Yes, after method/scope and pre-trade guards |
+| `TD-APPROVAL` | Approval API | Telegram Bot token (Approval identity); challenge hashes; WebAuthn public credentials and server challenges; Paper/Live approval events | Robinhood write credentials; strategy code execution; AnthropicI key | No (authorization only) |
+| `TD-EXECUTION` | Execution | Paper broker state; Robinhood write MCP session (live only, isolated); idempotency keys | Anthropic key; Telegram Bot token; strategy packages; raw approval nonces | Yes, after method/scope and pre-trade guards |
 | `TD-DATABASE` | Database | Versioned domain rows; append-only audit; hashed tokens; redacted summaries | Raw secrets that belong only in a secret manager (prefer references); Passkey private keys (never) | N/A (persistence) |
 | `TD-USER` | User device | iPhone Telegram client; Passkey private key in platform authenticator | Server secrets; broker OAuth tokens | Human authorization only |
-| `TD-EXTERNAL` | External provider | Provider-owned accounts (OpenAI, Telegram, Robinhood MCP, SEC/GDELT, etc.) | ainvest private keys and operator credentials | Provider APIs only |
+| `TD-EXTERNAL` | External provider | Provider-owned accounts (Anthropic, Telegram, Robinhood MCP, SEC/GDELT, etc.) | ainvest private keys and operator credentials | Provider APIs only |
 | `TD-OPERATOR` | Operator Control Plane | Operator identity/session; privileged action audit | Research/strategy execution rights; Telegram-as-operator identity | Privileged ops only (kill switch, cancel, review, live-start confirm, audit query) |
 
 `TD-OPERATOR` is the design “运营控制域”. It is listed here because privileged
@@ -33,7 +33,7 @@ actions cross the same funds-safety boundary as Execution.
 flowchart TB
   subgraph EXT["TD-EXTERNAL"]
     MKT["Market / news / SEC"]
-    OAI["OpenAI Responses API"]
+    OAI["Anthropic Messages API (Claude)"]
     TGAPI["Telegram Bot API"]
     RH["Robinhood Trading MCP"]
   end
@@ -136,7 +136,7 @@ message text, audit raw payloads, traces, or CI logs.
 
 ```mermaid
 flowchart LR
-  SM["Secret manager / uncommitted .env"] --> RID["Research identity<br/>OpenAI key"]
+  SM["Secret manager / uncommitted .env"] --> RID["Research identity<br/>Anthropic key"]
   SM --> AID["Approval identity<br/>Telegram Bot token<br/>webhook secret<br/>WebAuthn server material"]
   SM --> WID["Write broker identity<br/>Robinhood MCP OAuth"]
   SM --> RDG["Read broker identity<br/>trading-capable OAuth credential<br/>restrained by no-trading manifest"]
@@ -155,7 +155,7 @@ flowchart LR
 
 | Secret | Allowed domains | Forbidden domains | Decision / task refs |
 |---|---|---|---|
-| OpenAI API key | Research | Strategy, Approval, Execution, Operator UI | `DEC-009`, `P04-T6`, `P08-T7` |
+| Anthropic API key | Research | Strategy, Approval, Execution, Operator UI | `DEC-009`, `P04-T6`, `P08-T7` |
 | Telegram Bot token / webhook secret | Approval | Research, Strategy, Execution write path | `DEC-010`, `P05-T4`, `P05-T5`, `P08-T7` |
 | WebAuthn RP/server secrets + public credentials | Approval (+ DB for public credential metadata) | Strategy; Telegram bootstrap | `DEC-006`, `DEC-016`, `P05-T2`, `P05-T3` |
 | Robinhood MCP read-broker token (trading-capable; restrained by the reviewed no-trading manifest) | Data / Non-Trading Gateway | Strategy, Research direct MCP access, Approval | `DEC-003`, `P06-T0`–`P06-T2`, `P08-T7` |

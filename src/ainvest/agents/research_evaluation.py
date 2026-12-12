@@ -1,6 +1,6 @@
 """Versioned offline evaluation reports, never production release approval."""
 
-from decimal import Decimal, localcontext
+from decimal import ROUND_FLOOR, Decimal, localcontext
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
@@ -68,11 +68,23 @@ class ResearchEvalCaseResult(DomainModel):
         return self
 
 
+def _outcome_rate(cases: "tuple[ResearchEvalCaseResult, ...]") -> Decimal:
+    """Pass rate rounded down to 8 places.
+
+    A non-terminating ratio (e.g. 5/7) must neither overflow the Decimal field
+    nor overstate the pass rate.
+    """
+    with localcontext() as context:
+        context.prec = 50
+        rate = Decimal(sum(case.passed for case in cases)) / len(cases)
+        return rate.quantize(Decimal("0.00000001"), rounding=ROUND_FLOOR)
+
+
 class ResearchEvalReport(DomainModel):
     schema_version: Literal["1.0"] = "1.0"
     evaluator_version: Literal["research-eval-v1"] = "research-eval-v1"
     qualification: Literal["offline_software_only"] = "offline_software_only"
-    model_id: Literal["gpt-5.6-sol"] = "gpt-5.6-sol"
+    model_id: Literal["claude-opus-5-5"] = "claude-opus-5-5"
     prompt_version: Literal["research-narrative-v1"] = "research-narrative-v1"
     tool_version: Literal["research-tools-v1"] = "research-tools-v1"
     prompt_digest: Digest
@@ -95,7 +107,7 @@ class ResearchEvalReport(DomainModel):
             raise ValueError("duplicate evaluation case")
         with localcontext() as context:
             context.prec = 50
-            expected_rate = Decimal(sum(case.passed for case in self.cases)) / len(self.cases)
+            expected_rate = _outcome_rate(self.cases)
             expected_cost = sum((case.cost_usd or Decimal(0) for case in self.cases), Decimal(0))
         if (
             self.outcome_rate != expected_rate
@@ -216,7 +228,7 @@ def evaluate_research(
     cases = tuple(_case(item, thresholds, rates) for item in observations)
     with localcontext() as context:
         context.prec = 50
-        outcome = Decimal(sum(case.passed for case in cases)) / len(cases)
+        outcome = _outcome_rate(cases)
         cost = sum((case.cost_usd or Decimal(0) for case in cases), Decimal(0))
     return ResearchEvalReport(
         suite_version=suite_version,

@@ -55,7 +55,7 @@ class RuntimePackage(StrEnum):
 class RuntimeSecret(StrEnum):
     """Secret classes a mode may request; never the secret values themselves."""
 
-    OPENAI_API = "openai_api"
+    ANTHROPIC_API = "anthropic_api"
     DATA_PROVIDER = "data_provider"
     TELEGRAM_BOT = "telegram_bot"
     ROBINHOOD_READ = "robinhood_read"
@@ -103,7 +103,7 @@ _RESEARCH_CAPABILITIES = ModeCapabilities(
     ),
     secrets=frozenset(
         {
-            RuntimeSecret.OPENAI_API,
+            RuntimeSecret.ANTHROPIC_API,
             RuntimeSecret.DATA_PROVIDER,
         }
     ),
@@ -125,7 +125,7 @@ _PAPER_CAPABILITIES = ModeCapabilities(
     ),
     secrets=frozenset(
         {
-            RuntimeSecret.OPENAI_API,
+            RuntimeSecret.ANTHROPIC_API,
             RuntimeSecret.DATA_PROVIDER,
             RuntimeSecret.TELEGRAM_BOT,
             RuntimeSecret.ROBINHOOD_READ,
@@ -164,7 +164,7 @@ _LIVE_CAPABILITIES = ModeCapabilities(
     ),
     secrets=frozenset(
         {
-            RuntimeSecret.OPENAI_API,
+            RuntimeSecret.ANTHROPIC_API,
             RuntimeSecret.DATA_PROVIDER,
             RuntimeSecret.ROBINHOOD_READ,
             RuntimeSecret.WEBAUTHN_SERVER,

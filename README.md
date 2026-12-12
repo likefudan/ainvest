@@ -41,7 +41,7 @@ uv run --locked ainvest-paper-flow --dry-run
 Installation downloads locked dependencies and the artifact-pinned broker
 package, so network access is needed for setup. Installing that package does
 **not** authorize Robinhood or enable a broker session. The demo itself uses
-fixed local fixtures: no OpenAI key, Telegram Bot, Robinhood authorization,
+fixed local fixtures: no AI provider key, Telegram Bot, Robinhood authorization,
 `.env`, persistent database, or current market session is needed.
 
 The final JSON summary should have `terminal` and `lifecycle` equal to
