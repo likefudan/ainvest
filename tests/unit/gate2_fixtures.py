@@ -208,7 +208,7 @@ class Gate2Report(DomainModel):
 
 
 def _read_contract_fixture() -> Digest:
-    path = ROOT / "tests/fixtures/rh_mcp/v0.4.4/p06-t1-part1/get_equity_quotes.json"
+    path = ROOT / "tests/fixtures/rh_mcp/current/p06-t1-part1/get_equity_quotes.json"
     body = path.read_bytes()
     if len(body) > 262_144:
         raise ValueError("GATE2_FIXTURE_LIMIT")

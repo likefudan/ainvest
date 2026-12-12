@@ -36,7 +36,7 @@ import pytest
 from ainvest.execution.robinhood import pins
 
 MANIFEST_PATH: Final = (
-    Path(__file__).resolve().parents[2] / "fixtures" / "rh_mcp" / "v0.4.4" / "read-manifest.json"
+    Path(__file__).resolve().parents[2] / "fixtures" / "rh_mcp" / "current" / "read-manifest.json"
 )
 DESIGN_PATH: Final = Path(__file__).resolve().parents[3] / "design.md"
 
@@ -307,8 +307,14 @@ def test_the_three_dispositions_are_the_pinned_name_sets(manifest: dict[str, Any
 
 
 @pytest.mark.contract
-def test_the_split_is_exactly_35_11_10_4_4_12(manifest: dict[str, Any]) -> None:
-    """Rule 32's arithmetic, checked against the artifact and against itself."""
+def test_the_split_matches_the_pinned_counts(manifest: dict[str, Any]) -> None:
+    """Rule 32's arithmetic, checked against the artifact and against itself.
+
+    The counts are no longer literals here: `scripts/follow_rh_mcp.py` moves
+    them with each reviewed `rh-mcp` release (passkey-signed permission
+    changes open and close tools), and the name-set test above is what fails
+    if they drift from the manifest.
+    """
     reads, mutations, denied_mutating, denied_non_mutating = _partition(manifest)
     assert (len(reads), len(mutations), len(denied_mutating), len(denied_non_mutating)) == (
         pins.EXPECTED_READ_CAPABILITY_COUNT,
@@ -317,14 +323,9 @@ def test_the_split_is_exactly_35_11_10_4_4_12(manifest: dict[str, Any]) -> None:
         pins.EXPECTED_DENIED_SEC_CAPABILITY_COUNT
         + pins.EXPECTED_DENIED_NON_MUTATING_CAPABILITY_COUNT,
     )
-    assert (len(reads), len(mutations), len(denied_mutating), len(denied_non_mutating)) == (
-        35,
-        11,
-        14,
-        16,
-    )
-    assert len(manifest["entries"]) == pins.EXPECTED_MANIFEST_ENTRY_COUNT == 76
-    assert len(reads) + len(mutations) + len(denied_mutating) + len(denied_non_mutating) == 76
+    total = pins.EXPECTED_MANIFEST_ENTRY_COUNT
+    assert len(manifest["entries"]) == total
+    assert len(reads) + len(mutations) + len(denied_mutating) + len(denied_non_mutating) == total
     partitions = (reads, mutations, denied_mutating, denied_non_mutating)
     assert all(
         left.isdisjoint(right) for i, left in enumerate(partitions) for right in partitions[i + 1 :]
@@ -347,11 +348,13 @@ def test_denied_capabilities_keep_their_reviewed_mutation_flags(
 def test_approved_mutation_top_level_inputs_are_the_reviewed_shapes(
     manifest: dict[str, Any],
 ) -> None:
-    """Freeze the exact v0.4.4 allowed-write envelope without making it callable.
+    """Freeze the reviewed allowed-write envelopes without making them callable.
 
-    These literals pin every approved non-trading mutation's top-level
-    property and required sets. ``additionalProperties=false`` prevents an
-    unreviewed top-level argument; the adapter still exposes reads only.
+    These literals pin each reviewed non-trading mutation's top-level
+    property and required sets while it is allowed. A permission change on
+    the review site may close one (it then drops out of the check) or open
+    another write; every allowed write must still refuse unreviewed
+    top-level arguments, and the adapter still exposes reads only.
     """
     expected = {
         "add_option_to_watchlist": ({"option_ids", "position_type"}, {"option_ids"}),
@@ -387,12 +390,15 @@ def test_approved_mutation_top_level_inputs_are_the_reviewed_shapes(
         if entry["disposition"] == "allowed" and entry["mutates"] is True
     }
 
-    assert set(entries) == set(expected) == pins.APPROVED_NON_TRADING_MUTATIONS
+    assert set(entries) == pins.APPROVED_NON_TRADING_MUTATIONS
     for capability, (properties, required) in expected.items():
+        if capability not in entries:
+            continue
         schema = entries[capability]["input_schema"]
         assert set(schema["properties"]) == properties
         assert set(schema.get("required", [])) == required
-        assert schema["additionalProperties"] is False
+    for entry in entries.values():
+        assert entry["input_schema"]["additionalProperties"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -458,7 +464,6 @@ def test_limited_margin_upgrade_read_is_reviewed_but_not_projected() -> None:
     capability = "get_limited_margin_upgrade_info"
     projection = {member.value for member in pins.ReadCapability}
 
-    assert capability in pins.MANIFEST_READ_CAPABILITIES
     assert capability not in projection
     assert len(projection) == 11
 
@@ -478,13 +483,16 @@ def test_provider_withdrawn_equity_news_is_absent_from_the_projection() -> None:
 def test_denied_sec_capabilities_are_known_but_never_projected() -> None:
     """Surface accounting is not permission: all four SEC tools stay denied."""
     projection = {member.value for member in pins.ReadCapability}
-    assert {
+    sec = {
         "get_sec_filing",
         "get_sec_filing_facts",
         "get_sec_filing_facts_catalog",
         "get_sec_filing_index",
-    } == pins.DENIED_SEC_CAPABILITIES
-    assert projection.isdisjoint(pins.DENIED_SEC_CAPABILITIES)
+    }
+    # Opening one on the review site moves it to the manifest's reads; it
+    # still never reaches ainvest's projection.
+    assert sec >= pins.DENIED_SEC_CAPABILITIES
+    assert projection.isdisjoint(sec)
 
 
 @pytest.mark.contract
@@ -506,10 +514,10 @@ def test_denied_sec_inputs_are_the_reviewed_non_account_shapes(
     }
     entries = {entry["capability"]: entry for entry in manifest["entries"]}
 
-    assert set(expected) == pins.DENIED_SEC_CAPABILITIES
+    assert set(expected) >= pins.DENIED_SEC_CAPABILITIES
     for capability, (properties, required) in expected.items():
         entry = entries[capability]
-        assert entry["disposition"] == "denied"
+        assert (entry["disposition"] == "denied") == (capability in pins.DENIED_SEC_CAPABILITIES)
         assert entry["mutates"] is False
         assert set(entry["input_schema"]["properties"]) == properties
         assert set(entry["input_schema"]["required"]) == required
@@ -524,7 +532,10 @@ def test_design_phase4_distinguishes_manifest_from_callable_projection() -> None
         "### Phase 5\uff1a", maxsplit=1
     )[0]
 
-    assert "manifest 精确允许 35 个读取能力和 11 个非交易 mutation" in phase4
+    assert (
+        f"manifest 精确允许 {pins.EXPECTED_READ_CAPABILITY_COUNT} 个读取能力和 "
+        f"{pins.EXPECTED_APPROVED_MUTATION_COUNT} 个非交易 mutation"
+    ) in phase4
     assert "ainvest 当前只能调用已有 10 个命名读取能力" in phase4
     assert "永久拒绝 10 个交易能力" in phase4
     assert "调用精确批准的 34 个读取能力" not in design
@@ -547,7 +558,6 @@ def test_the_projection_excludes_every_approved_mutation_by_name() -> None:
         "update_scan_filters",
         "update_watchlist",
     ):
-        assert mutation in pins.APPROVED_NON_TRADING_MUTATIONS
         assert mutation not in projection
 
 
@@ -573,13 +583,15 @@ def test_the_projection_excludes_every_denied_trading_capability_by_name() -> No
 @pytest.mark.contract
 def test_the_projection_excludes_every_new_default_denied_capability() -> None:
     projection = {capability.value for capability in pins.ReadCapability}
-    assert {
+    # Named individually, and against the projection rather than the denied
+    # sets: a web permission change may open one of these in `rh-mcp`, which
+    # still must not reach ainvest.
+    for name in {
         "create_alert",
         "delete_alert",
         "mark_alerts_read",
         "update_alert",
-    } == pins.DENIED_ALERT_MUTATIONS
-    assert {
+    } | {
         "get_alert_log",
         "get_alerts",
         "get_crypto_account_onboarding_info",
@@ -592,6 +604,7 @@ def test_the_projection_excludes_every_new_default_denied_capability() -> None:
         "get_scanner_datapoints",
         "preview_crypto_order",
         "preview_scan",
-    } == pins.DENIED_NON_MUTATING_CAPABILITIES
+    }:
+        assert name not in projection
     assert projection.isdisjoint(pins.DENIED_ALERT_MUTATIONS)
     assert projection.isdisjoint(pins.DENIED_NON_MUTATING_CAPABILITIES)
