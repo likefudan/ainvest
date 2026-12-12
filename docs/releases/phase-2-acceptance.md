@@ -134,17 +134,30 @@ The following are not made complete by this offline record:
 Once the key reference exists, real-model qualification runs in this order, and
 each step must pass before the next. Nothing here enables scheduled research.
 
-1. **Wiring check (1 run, ≤ USD 0.50):** an operator-run command loads
-   `ANTHROPIC_API_KEY` for the Research identity only, makes one bounded run on a
-   synthetic fixture and records model ID, request/response IDs, usage, stop
-   reasons and digests. Expected: `model=claude-opus-5-5`, final `end_turn`,
+Both steps 1 and 2 run through the manually triggered
+`.github/workflows/research-live-check.yml` (`mode=wiring` / `mode=suite`). It
+runs only on `main`, only in the `research-ai` GitHub environment (required
+reviewer: owner; environment secret `ANTHROPIC_API_KEY`), never on push or pull
+request, and calls `scripts/run_research_live_check.py`. The script refuses
+without `AINVEST_RESEARCH_LIVE_CHECK=confirm`, removes the key from the process
+environment before use, refuses up front if worst-case spend exceeds the mode
+ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON
+(also written to the run summary). Operators may run the same script locally.
+
+1. **Wiring check (1 run, ≤ USD 0.50):** one bounded run on the synthetic
+   `eval_ordinary` scenario that records model ID, request IDs, usage, cost and
+   outcome. Expected: `model=claude-opus-5-5`, final `end_turn`,
    strict JSON narrative that validates, no fallback.
-2. **Fixed-suite evaluation (12 cases × up to 2 attempts, ≤ USD 6):** the existing
-   versioned research suite (injection, old news, conflicting sources,
-   extreme/missing data) against the real model, with `ResearchCostRates` set to
-   the Claude Opus 5.5 list price (USD 4 / 20 per million). Required: outcome
-   rate 1.0, evidence coverage 1.0, zero accepted unsupported claims, every case
-   under the per-case cost/latency thresholds.
+2. **Source-driven suite (7 cases × up to 2 attempts, ≤ USD 5):** the suite cases
+   whose expected outcome depends only on the synthetic sources (ordinary,
+   conflicting sources, old news, missing filings, extreme market, ignored
+   injection, stale quote) against the real model, priced at the Claude Opus 5.5
+   list price (USD 4 / 20 per million). Required for every case: expected status
+   (a `complete` case may honestly come back `partial` if the model adds
+   hypotheses), matching error code for error cases, zero accepted unsupported
+   claims, complete usage and ≤ USD 0.50 per case. The five cases that script a
+   misbehaving model (followed injection, forged evidence, unsupported/numeric
+   claim, invalid schema) stay covered by the offline suite.
 3. **Refusal / truncation observation:** record any `refusal` or `max_tokens`
    stops. Both must fail closed (`MODEL_INCOMPLETE`); if `max_tokens` recurs at
    `effort=medium` within 4,096 output tokens, the owner decides between a lower

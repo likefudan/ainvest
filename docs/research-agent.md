@@ -31,6 +31,15 @@ variable is present the adapter returns `OFFLINE_CONFIG_UNSAFE` before construct
 the SDK, without reading its value or changing the process environment. This
 presence check is repeated at invocation, not only when creating the adapter.
 
+## Operator live check
+
+`live_check_messages_model(api_key)` is the only real-transport constructor. It
+shares the adapter above, takes the key as an explicit argument (never from the
+environment) and has a single caller: `scripts/run_research_live_check.py`,
+run by the owner-approved `research-live-check` workflow. See the Gate 2 plan in
+[phase-2-acceptance.md](releases/phase-2-acceptance.md). No scheduler, CLI entry
+point or Paper path calls it.
+
 ## Independent context and read boundary
 
 Each attempt constructs a new Pydantic AI agent with no message history and no

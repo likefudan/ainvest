@@ -388,6 +388,28 @@ def offline_messages_model(transport: "httpx.MockTransport") -> ModelPort:
     No secret is read, no network transport can be supplied, no real AI switch
     is exposed. Operational credential/budget composition is a future owner gate.
     """
+    import httpx
+
+    if type(transport) is not httpx.MockTransport:
+        raise ValueError("only the offline mock transport is permitted")
+    return _messages_model(transport, "offline-placeholder-not-a-key")
+
+
+def live_check_messages_model(api_key: str) -> ModelPort:
+    """Real Claude transport for the operator-run, budget-capped Gate 2 check only.
+
+    The caller passes the key explicitly (never read here from the environment);
+    there is no scheduler, no fallback and no default caller. See
+    ``scripts/run_research_live_check.py`` and DEC-009.
+    """
+    import httpx
+
+    if not api_key or api_key.strip() != api_key or len(api_key) > 512:
+        raise ValueError("invalid credential shape")
+    return _messages_model(httpx.AsyncHTTPTransport(retries=0), api_key)
+
+
+def _messages_model(transport: "httpx.AsyncBaseTransport", api_key: str) -> ModelPort:
     import os
     from dataclasses import replace
 
@@ -399,9 +421,6 @@ def offline_messages_model(transport: "httpx.MockTransport") -> ModelPort:
     from pydantic_ai.profiles.anthropic import AnthropicModelProfile
     from pydantic_ai.providers.anthropic import AnthropicProvider
     from pydantic_ai.usage import UsageLimits
-
-    if type(transport) is not httpx.MockTransport:
-        raise ValueError("only the offline mock transport is permitted")
 
     def network_cause(error: BaseException) -> bool:
         cause = error.__cause__
@@ -513,7 +532,7 @@ def offline_messages_model(transport: "httpx.MockTransport") -> ModelPort:
             event_hooks={"request": [before], "response": [capture]},
         ) as http:
             client = AsyncAnthropic(
-                api_key="offline-placeholder-not-a-key",
+                api_key=api_key,
                 webhook_key="",
                 base_url="https://api.anthropic.com",
                 http_client=http,

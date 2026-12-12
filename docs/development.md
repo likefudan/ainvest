@@ -48,7 +48,7 @@ fails CI.
 `.github/workflows/ci.yml`) rather than duplicating tool-specific arguments. CI also runs a
 Gitleaks secret scan, GitHub CodeQL SAST, and `./scripts/dev audit` after `./scripts/dev setup`.
 The audit exports and checks the complete lock across every optional extra and dependency group,
-not only the default development environment. Workflows must not inject real AI provider (Anthropic), broker, or
+not only the default development environment. CI workflows must not inject real AI provider (Anthropic), broker, or
 Telegram credentials, must keep `LIVE_TRADING_ENABLED=false`, and must not upload `.env`, tokens,
 or account data as artifacts. The living threat-to-evidence register is
 [`docs/security/control-matrix.md`](security/control-matrix.md); incomplete rows remain
