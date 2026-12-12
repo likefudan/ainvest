@@ -1,0 +1,89 @@
+name: Follow rh-mcp releases
+
+# When `rh-mcp` publishes a new reviewed release (an hourly provider refresh
+# the owner approved, or a passkey-signed permission change on the review
+# site), open a PR that moves every pin to it and merge it once CI is green.
+# The owner decided on 2026-12-12 that a passkey-signed change runs to the end
+# without further approval. `scripts/follow_rh_mcp.py` refuses, and nothing
+# is opened, if the release closes a read ainvest calls or allows a trading
+# tool. ainvest's read projection never changes here.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: follow-rh-mcp
+  cancel-in-progress: false
+
+jobs:
+  follow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write  # push the automation branch
+      pull-requests: write  # open the PR and enable auto-merge
+      actions: write  # start CI on the branch (GITHUB_TOKEN PRs start none)
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.26"
+          python-version: "3.12"
+
+      - name: Find a newer rh-mcp release
+        id: find
+        run: |
+          latest=$(python3 scripts/follow_rh_mcp.py latest)
+          pinned=$(python3 scripts/follow_rh_mcp.py pinned)
+          echo "pinned $pinned, latest $latest"
+          if [ "$latest" = "$pinned" ]; then exit 0; fi
+          branch="automation/rh-mcp-$latest"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1; then
+            echo "A PR for $latest already exists."
+            exit 0
+          fi
+          echo "tag=$latest" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Move every pin to the new release
+        if: ${{ steps.find.outputs.tag != '' }}
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+        run: |
+          python3 scripts/follow_rh_mcp.py bump --tag "$TAG" | tee "$RUNNER_TEMP/summary.txt"
+          uv lock --upgrade-package rh-mcp
+          uv run --frozen ruff format src/ainvest/execution/robinhood/pins.py
+
+      - name: Open the PR, start CI and merge when green
+        if: ${{ steps.find.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.find.outputs.tag }}
+          BRANCH: ${{ steps.find.outputs.branch }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -A
+          git commit -m "Follow rh-mcp $TAG" -m "$(cat "$RUNNER_TEMP/summary.txt")"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          {
+            echo "Automatic follow of the reviewed \`rh-mcp\` release [$TAG](https://github.com/likefudan/rh-mcp/releases/tag/$TAG)."
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/summary.txt"
+            echo '```'
+            echo
+            echo "ainvest's read projection is unchanged. Merges automatically when CI passes."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$BRANCH" --title "Follow rh-mcp $TAG" \
+            --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh pr merge "$BRANCH" --auto --squash

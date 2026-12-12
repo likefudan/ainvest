@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # `follow-rh-mcp.yml` opens its PR with GITHUB_TOKEN, which does not start
+  # `pull_request` runs; it dispatches this workflow on the PR branch instead.
+  workflow_dispatch:
 
 permissions:
   contents: read
