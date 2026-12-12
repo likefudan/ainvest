@@ -9,7 +9,7 @@ from typing import Any, Final
 import pytest
 from jsonschema import Draft202012Validator
 
-ROOT: Final = Path(__file__).resolve().parents[2] / "fixtures" / "rh_mcp" / "v0.4.4"
+ROOT: Final = Path(__file__).resolve().parents[2] / "fixtures" / "rh_mcp" / "current"
 MANIFEST: Final = ROOT / "read-manifest.json"
 FIXTURES: Final = ROOT / "p06-t1-part1"
 CAPABILITIES: Final = (

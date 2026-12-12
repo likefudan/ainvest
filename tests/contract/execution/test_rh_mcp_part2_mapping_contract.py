@@ -21,7 +21,7 @@ from ainvest.execution.robinhood.mappers import (
 from ainvest.execution.robinhood.prose import discard_provider_prose
 from ainvest.execution.robinhood.read_client import GatewayReadResult
 
-ROOT: Final = Path(__file__).resolve().parents[2] / "fixtures" / "rh_mcp" / "v0.4.4"
+ROOT: Final = Path(__file__).resolve().parents[2] / "fixtures" / "rh_mcp" / "current"
 MANIFEST: Final = ROOT / "read-manifest.json"
 FIXTURES: Final = ROOT / "p06-t1-part2"
 CAPABILITIES: Final = (
