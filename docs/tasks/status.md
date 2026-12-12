@@ -17,7 +17,9 @@ Last updated: 2026-12-12
 - **Authority / dependencies:** P06-T2 Part 2 promotion prerequisite
   "regular-session evidence"; P06-T1, P04-T3 calendar and the v0.4.4 pin are
   merged. DEC-012 remains proposed.
-- **Allowed paths:** `src/ainvest/execution/robinhood/{session_proof,identity_proof,instrument_reference_tool}.py`,
+- **Allowed paths:** `src/ainvest/execution/robinhood/{session_proof,identity_proof,instrument_reference_tool,account_binding}.py`,
+  `src/ainvest/risk/config_file.py`, `config/risk-rules.example.yaml`,
+  `docs/decisions/README.md` (DEC-012 row only),
   matching `tests/unit/execution/robinhood/test_*.py`,
   `config/instrument-reference.example.yaml`, the `ainvest-instrument-reference`
   script entry and narrow advisory-driven constraint/lock changes in
@@ -43,16 +45,21 @@ Last updated: 2026-12-12
   orjson 3.13.0 advisories have no fixed release; per owner decision
   2026-12-12 the unused `edgartools` research extra (sole orjson path, imported
   by no module) is removed instead of ignoring the advisories.
-- **Excluded:** account binding implementation, adding `search` to the read
-  projection, Part 2 wiring, pin/manifest changes, Telegram, secrets,
+- **Account binding (owner accepted request-bound, 2026-12-12):**
+  `account_binding.read_request_bound_snapshot` brackets portfolio/positions/
+  orders reads with two `get_accounts` checks of the single active Agentic
+  account (constant-time compare) and one manifest digest; digest-only proof.
+- **DEC-012 form (owner, 2026-12-12):** limits are operator configuration via
+  `ainvest.risk.config_file.load_risk_rule_config` (fail-closed) with
+  conservative suggestions in `config/risk-rules.example.yaml`; values pending.
+- **Excluded:** adding `search` to the read projection, Part 2 wiring, pin/manifest changes, Telegram, secrets,
   deployment, Live.
 - **Verification:** canonical setup/verify passed locally: 2272 passed,
   1 existing optional skip, coverage 87.60%, mypy 350 files. Current-head CI
   required before merge.
-- **Remaining Part 2 blockers:** owner choice on request-bound account binding
-  (see
-  `docs/robinhood-promotion-evidence.md`), then DEC-012 for any non-test
-  Paper proposal.
+- **Remaining Part 2 work:** compose the three proofs into the Paper promotion
+  path and set operator risk values (see
+  `docs/robinhood-promotion-evidence.md`).
 
 ## Execution envelope: DEC-009 owner-approved monthly budget record
 

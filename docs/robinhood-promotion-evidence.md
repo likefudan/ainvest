@@ -41,17 +41,27 @@ Production composition must use the reviewed `ExchangeCalendar` horizon (not
 real-time market-wide halts; the per-instrument halt check is the only halt
 signal the pinned surface offers.
 
-## 2. Agentic-account binding — partially available
+## 2. Agentic-account binding — request-bound (owner accepted 2026-12-12)
 
 `get_accounts` exposes `agentic_allowed`, `state` and deactivation flags, and
-`ainvest-robinhood-account` already provisions exactly one active Agentic
-account into an owner-only secret file. `get_portfolio`,
-`get_equity_positions` and `get_equity_orders` take `account_number` as input
-but do not echo it in the result, so binding can only be *request-bound*: the
-read was issued with the provisioned number, and a fresh `get_accounts` in the
-same snapshot still shows that number as the single active Agentic account.
-Whether request-bound evidence is acceptable for Paper promotion is an owner
-review question (see "Owner decisions" below). Not implemented here.
+`ainvest-robinhood-account` provisions exactly one active Agentic account into
+an owner-only secret file. `get_portfolio`, `get_equity_positions` and
+`get_equity_orders` take `account_number` as input but do not echo it, so
+binding is *request-bound*. The owner accepted that strength on 2026-12-12.
+
+`ainvest.execution.robinhood.account_binding.read_request_bound_snapshot`:
+
+1. reads `get_accounts` and requires exactly one Agentic account that is
+   active, not deactivated, and equal (constant-time) to the provisioned
+   binding; otherwise no account-scoped read is issued;
+2. issues portfolio, positions and orders reads with exactly that number;
+3. reads `get_accounts` again and fails with `binding_changed` unless the same
+   single active Agentic account is still present;
+4. requires one manifest digest across all five reads.
+
+The resulting `AccountBindingProof` holds only result digests; the account
+value never appears in the proof, `repr`, errors or logs. Positions
+pagination beyond the first page remains the caller's responsibility.
 
 ## 3. Canonical instrument identity — operator-reviewed reference (owner chose A)
 
@@ -103,10 +113,18 @@ is a reviewed P06-T0 scope change left for a follow-up. The penny tick assumes
 instruments priced at or above USD 1; sub-dollar instruments should not be
 added.
 
-## Owner decisions needed before Part 2 can be claimed
+## Owner decisions
 
-1. Accept request-bound account binding (section 2) for Paper promotion, or
-   require something stronger.
-2. ~~Choose the identity source~~: decided 2026-12-12, operator-reviewed table.
-3. `DEC-012` risk limits remain required; without them every Paper proposal is
-   rejected even with all three proofs.
+1. Request-bound account binding: accepted 2026-12-12.
+2. Identity source: operator-reviewed table, decided 2026-12-12.
+3. `DEC-012` risk limits: decided 2026-12-12 to make them operator
+   configuration. `ainvest.risk.config_file.load_risk_rule_config` builds the
+   strict `RiskRuleConfig` from YAML and fails closed on a missing file,
+   missing/unknown field, placeholder or invalid value, so no valid file still
+   means every order is rejected. `config/risk-rules.example.yaml` lists
+   conservative suggestions (USD 500 per order, 10% per symbol, 30% per
+   sector, USD 2,000 daily turnover, 20% cash reserve, USD 200 daily loss,
+   15 s / 5 s quote age, 25 bps spread). The operator still sets the values.
+
+With all three proofs available, the remaining Part 2 work is wiring: compose
+the proofs into the Paper promotion path (still `PaperBroker` only).
