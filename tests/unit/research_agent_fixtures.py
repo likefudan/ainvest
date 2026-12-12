@@ -55,10 +55,19 @@ def messages_transport(
                 },
             ]
             stop_reason = "tool_use"
+            if mode == "parallel":
+                content.append(
+                    {
+                        "type": "tool_use",
+                        "id": "toolu_offline_book",
+                        "name": "price_book",
+                        "input": {},
+                    }
+                )
             if mode == "unknown_tool":
                 content[1]["name"] = "submit_order"
         else:
-            result = returns[-1]["content"]
+            result = returns[0]["content"]
             text = result if isinstance(result, str) else result[0]["text"]
             data = json.loads(text)
             evidence = data["evidence"][0]

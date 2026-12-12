@@ -68,7 +68,7 @@ research-only: it produces an intermediate narrative that feeds a
 - API: Messages API through Pydantic AI's Anthropic model and the official
   `anthropic` Python SDK. Adaptive thinking at `effort=medium`; no sampling
   parameters; strict JSON Schema output and strict, parameter-free tools;
-  `tool_choice=auto` with parallel tool use disabled (the model rejects forced
+  `tool_choice=auto` (the model rejects forced
   tool choice). No server tools (web search/fetch, code execution, MCP).
 - Cost envelope with the existing `ResearchLimits` ceilings (32,000 input and
   4,096 output tokens per run, at most two attempts): worst case about USD 0.21

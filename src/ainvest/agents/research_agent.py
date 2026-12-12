@@ -547,7 +547,9 @@ def _messages_model(transport: "httpx.AsyncBaseTransport", api_key: str) -> Mode
             settings = AnthropicModelSettings(
                 anthropic_thinking={"type": "adaptive"},
                 anthropic_effort="medium",
-                parallel_tool_calls=False,
+                # One turn may request several reads; Tool(sequential=True) still runs
+                # them one at a time and ResearchLimits.tool_calls still bounds them.
+                parallel_tool_calls=True,
                 max_tokens=context.limits.output_tokens,
             )
             functions = [

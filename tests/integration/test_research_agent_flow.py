@@ -73,7 +73,7 @@ def test_sdk_wire_policy_and_fresh_context(monkeypatch: pytest.MonkeyPatch) -> N
         assert request["thinking"] == {"type": "adaptive"}
         assert request["output_config"]["effort"] == "medium"
         assert request["output_config"]["format"]["type"] == "json_schema"
-        assert request["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
+        assert request["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": False}
         assert request["max_tokens"] == 4096
         for absent in ("temperature", "top_p", "top_k", "fallbacks", "speed", "container"):
             assert absent not in request
@@ -160,3 +160,17 @@ def test_cache_tokens_count_as_billed_input() -> None:
     assert result.status == "complete", result.error_code
     assert result.record.input_tokens == 214
     assert result.record.response_ids == ("msg_offline_1", "msg_offline_2")
+
+
+def test_several_reads_in_one_turn_finish_in_two_requests() -> None:
+    transport, requests = messages_transport("parallel")
+    scope, sources = fixtures()
+    with ResearchTools(scope, sources) as tools:
+        result = asyncio.run(ResearchAgent(offline_messages_model(transport)).run(tools))
+    assert result.status == "complete", result.error_code
+    assert len(requests) == 2
+    replies = requests[1]["messages"][2]["content"]
+    assert [block["tool_use_id"] for block in replies] == [
+        "toolu_offline_quote",
+        "toolu_offline_book",
+    ]
