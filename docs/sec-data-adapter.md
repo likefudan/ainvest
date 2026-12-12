@@ -12,7 +12,9 @@ These public read APIs need no API key. HTTPX is already in the optional researc
 profile; no dependency or lock changes are needed. This adapter intentionally
 uses those JSON endpoints directly rather than SDK financial-statement
 inference: exact accession, decimal encoding and source reporting periods remain
-visible. The existing optional EdgarTools dependency is unchanged.
+visible. The adapter uses only httpx; the unused optional EdgarTools dependency
+was removed on 2026-12-12 (owner decision) because its transitive orjson had
+unfixed advisories. Re-add it, with a fixed orjson, when a module imports it.
 
 Supported metadata: 10-K, 10-Q, 8-K, Form 4 and their `/A` amendments. Metadata
 retains accession, acceptance time, original archive document location and an
