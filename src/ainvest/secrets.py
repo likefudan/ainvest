@@ -37,6 +37,7 @@ class SecretId(StrEnum):
 
     OPENAI_API_KEY = "openai_api_key"
     DATA_PROVIDER_CREDENTIAL = "data_provider_credential"
+    SEC_CONTACT_IDENTITY = "sec_contact_identity"
     RESEARCH_DATABASE_CREDENTIAL = "research_database_credential"
     TELEGRAM_BOT_TOKEN = "telegram_bot_token"
     TELEGRAM_WEBHOOK_SECRET = "telegram_webhook_secret"
@@ -52,6 +53,7 @@ DEFAULT_ROLE_GRANTS: Final[Mapping[ServiceRole, frozenset[SecretId]]] = MappingP
             {
                 SecretId.OPENAI_API_KEY,
                 SecretId.DATA_PROVIDER_CREDENTIAL,
+                SecretId.SEC_CONTACT_IDENTITY,
                 SecretId.RESEARCH_DATABASE_CREDENTIAL,
             }
         ),
