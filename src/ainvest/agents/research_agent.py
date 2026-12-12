@@ -144,6 +144,10 @@ class ResearchReadToolset:
         """Read captured filing metadata; it remains partial."""
         return await self._read("filings")
 
+    async def fundamentals(self) -> ToolResult[DomainModel]:
+        """Read captured SEC standard facts bound to filing accessions; partial."""
+        return await self._read("fundamentals")
+
     async def news(self) -> ToolResult[DomainModel]:
         """Read untrusted source metadata and its quality flags."""
         return await self._read("news")

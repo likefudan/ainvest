@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 from ainvest.agents.tools.models import (
     BuyingPowerData,
     FilingPage,
+    FundamentalsPage,
     HistoryData,
     PortfolioMetrics,
     ToolName,
@@ -26,6 +27,7 @@ TOOL_DATA: dict[ToolName, type[DomainModel]] = {
     "history": HistoryData,
     "indicators": IndicatorRun,
     "filings": FilingPage,
+    "fundamentals": FundamentalsPage,
     "news": NewsPage,
     "concentration": PortfolioMetrics,
     "buying_power": BuyingPowerData,
