@@ -25,7 +25,7 @@ from ainvest.orchestrator.gate4_rehearsal import main, run_gate4_rehearsal
 from ainvest.risk import AllowlistEntry, RiskRuleConfig
 from ainvest.schemas.common import AssetType, ensure_utc
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "rh_mcp" / "v0.4.4"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "rh_mcp" / "current"
 NOW = ensure_utc("2026-08-10T15:00:05Z")
 ACCOUNT = SecretStr("SENSITIVE-1234")
 INSTRUMENT_ID = "instrument-aapl-123"

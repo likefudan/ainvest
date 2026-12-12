@@ -27,7 +27,7 @@ from ainvest.execution.robinhood.session_proof import (
     verify_regular_session,
 )
 
-FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "rh_mcp" / "v0.4.4"
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "rh_mcp" / "current"
 # Monday 2026-08-10, 11:00 America/New_York (EDT, UTC-4): regular session.
 TRADE_AT = "2026-08-10T15:00:00Z"
 QUOTE_AT = "2026-08-10T15:00:01Z"

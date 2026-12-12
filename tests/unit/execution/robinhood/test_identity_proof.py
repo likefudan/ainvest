@@ -31,7 +31,7 @@ from ainvest.execution.robinhood.read_models import (
 from ainvest.schemas.common import AssetType
 
 REPO = Path(__file__).resolve().parents[4]
-FIXTURES = REPO / "tests" / "fixtures" / "rh_mcp" / "v0.4.4" / "p06-t1-part2"
+FIXTURES = REPO / "tests" / "fixtures" / "rh_mcp" / "current" / "p06-t1-part2"
 RECEIVED_AT = "2026-08-10T15:00:03Z"
 NOW = "2026-08-10T15:00:05Z"
 DIGEST_O = f"sha256:{'c' * 64}"

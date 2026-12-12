@@ -54,7 +54,7 @@ from ainvest.risk import AllowlistEntry
 from ainvest.schemas.common import AssetType, ensure_utc
 from ainvest.schemas.portfolio import AccountScope
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "rh_mcp" / "v0.4.4"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "rh_mcp" / "current"
 # Monday 2026-08-10 11:00 America/New_York: regular session.
 TRADE_AT = "2026-08-10T15:00:00Z"
 QUOTE_AT = "2026-08-10T15:00:01Z"
