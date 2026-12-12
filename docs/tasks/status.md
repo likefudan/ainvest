@@ -7,10 +7,24 @@ not a substitute for the task card in `IMPLEMENTATION_TODO.md`.
 
 Last updated: 2026-12-12
 
-## Execution envelope: P06-T2 Part 2 promotion wiring
+## Execution envelope: P06-T3 Gate 4 rehearsal and capability audit
 
 - **Owner / status:** Claude project thread, `in_review`, 2026-12-12. Owner
-  approved self-review and merge of #208 and continuing the wiring, Paper only.
+  approved advancing to the next gate, Paper only, with self-review and merge.
+- **Branch / base:** `claude/project-thread-05tg39` from #210 squash `870f0a6`.
+- **Delivery:** `search` added to the read projection (11 reads) with an
+  exact-match mapper; optional `sector` on reference rows; the
+  `ainvest-gate4-rehearsal` command (real reads → proofs → promotion → Paper
+  flow, stops before any submission); the Gate 4 capability audit contract
+  test; `docs/releases/phase-4-acceptance.md`.
+- **Excluded:** live broker, order tools, scheduling, Telegram, real-model
+  research (DEC-009). Gate 4 release acceptance waits on one operator
+  rehearsal on the Mac.
+
+## Execution envelope: P06-T2 Part 2 promotion wiring
+
+- **Owner / status:** Claude project thread, `merged` (#210, squash
+  `870f0a6`), 2026-12-12. Owner approved self-review and merge, Paper only.
 - **Branch / base:** `claude/project-thread-05tg39` from #208 squash `e833199`.
 - **Delivery:** `src/ainvest/orchestrator/robinhood_promotion.py` promotes a
   quote (verified session + identity proofs, digest-bound), instrument metadata

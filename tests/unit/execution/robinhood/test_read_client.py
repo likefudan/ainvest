@@ -161,7 +161,7 @@ def test_read_projection_is_a_strict_subset_of_the_36_and_touches_no_mutation() 
     projection = {member.value for member in ReadCapability}
 
     assert projection < MANIFEST_READ_CAPABILITIES
-    assert len(projection) == 10
+    assert len(projection) == 11
     assert projection.isdisjoint(APPROVED_NON_TRADING_MUTATIONS)
     assert projection.isdisjoint(DENIED_TRADING_CAPABILITIES)
     assert projection.isdisjoint(DENIED_ALERT_MUTATIONS)
@@ -490,6 +490,7 @@ def test_read_returns_a_validated_result_and_sends_only_our_own_wire_name() -> N
         ("read_equity_fundamentals", ReadCapability.GET_EQUITY_FUNDAMENTALS),
         ("read_equity_tradability", ReadCapability.GET_EQUITY_TRADABILITY),
         ("read_financials", ReadCapability.GET_FINANCIALS),
+        ("read_search", ReadCapability.SEARCH),
     ],
 )
 def test_each_named_read_operation_sends_its_own_capability(
@@ -525,6 +526,7 @@ def test_adapter_exposes_named_reads_and_no_generic_invoke() -> None:
         "read_equity_quotes",
         "read_equity_tradability",
         "read_financials",
+        "read_search",
         "read_portfolio",
         "startup",
         "verify_startup",

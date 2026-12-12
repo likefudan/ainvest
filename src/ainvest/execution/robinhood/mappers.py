@@ -45,6 +45,7 @@ from ainvest.execution.robinhood.read_models import (
     HistoricalSeriesRead,
     HistoricalSession,
     HistoricalsRead,
+    InstrumentSearchRead,
     MarketHours,
     NamedUntrustedText,
     NormalizedUnit,
@@ -923,6 +924,42 @@ def _boundary[T](build: Callable[[], T]) -> T:
         raise RobinhoodMappingError(MappingErrorCode.INVALID_VALUE) from None
 
 
+def map_instrument_search(
+    result: GatewayReadResult,
+    *,
+    received_at: datetime | str,
+    symbol: Symbol,
+) -> InstrumentSearchRead:
+    """Keep only the exact-symbol equity match; names and other sections are dropped.
+
+    Zero exact matches yield ``instrument=None``. Two exact matches that
+    disagree on the instrument ID are inconsistent and fail closed.
+    """
+
+    def build() -> InstrumentSearchRead:
+        query = _plain_string(symbol)
+        data = _data(result, "search")
+        matches: set[str] = set()
+        for raw in _nullable_sequence(data, "results"):
+            row = _object(raw)
+            if _string(row, "symbol") == query:
+                matches.add(_string(row, "instrument_id"))
+        if len(matches) > 1:
+            raise RobinhoodMappingError(MappingErrorCode.INCONSISTENT_DATA)
+        instrument = (
+            PartialInstrumentReference(symbol=query, instrument_id=next(iter(matches)))
+            if matches
+            else None
+        )
+        return InstrumentSearchRead(
+            query_symbol=query,
+            instrument=instrument,
+            evidence=_evidence(result, received_at),
+        )
+
+    return _boundary(build)
+
+
 def _data(result: GatewayReadResult, capability: str) -> Mapping[str, Any]:
     if result.capability != capability:
         raise RobinhoodMappingError(MappingErrorCode.WRONG_CAPABILITY)
@@ -1138,6 +1175,7 @@ __all__ = [
     "map_equity_quotes",
     "map_equity_tradability",
     "map_financials",
+    "map_instrument_search",
     "map_open_equity_orders",
     "map_portfolio",
 ]

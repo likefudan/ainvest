@@ -107,9 +107,14 @@ untracked, like other production allowlists.
    when a symbol is missing or stale, suitable for a scheduled reminder.
 
 The tool reads local files only. New symbols still need their Robinhood
-instrument ID supplied once; making that automatic requires adding the
-allowed, non-mutating `search` read to ainvest's named read projection, which
-is a reviewed P06-T0 scope change left for a follow-up. The penny tick assumes
+instrument ID supplied once. The allowed, non-mutating `search` read is now in
+ainvest's named read projection (11 reads); `map_instrument_search` keeps only
+exact symbol matches and fails closed on conflicting IDs. The Gate 4
+rehearsal calls it for every in-scope symbol, so the reference row is checked
+against a same-snapshot `(instrument_id, symbol)` observation even when the
+symbol has no open order. Rows may carry an optional `sector` label
+(`--sector SYMBOL=SECTOR` on `draft`), which the rehearsal feeds to the
+per-sector exposure rule; a symbol without one is rejected by risk. The penny tick assumes
 instruments priced at or above USD 1; sub-dollar instruments should not be
 added.
 
@@ -148,5 +153,18 @@ reads into Strategy/Sizer/Risk:
   and always leaves `write_port` unset, so `run_paper_flow` uses
   `PaperBroker`. An integration test drives proven reads to a simulated fill.
 
-Not yet done: a runtime command that performs these reads on a schedule, and
-the Gate 4 (`P06-T3`) capability audit and acceptance record.
+## 5. Gate 4 rehearsal command
+
+`ainvest-gate4-rehearsal` (`ainvest.orchestrator.gate4_rehearsal`) runs the
+whole path once against real reads on the operator's Mac: request-bound
+snapshot, quotes, tradability and `search` for the target, held and
+open-order symbols (at most 20), session and identity proofs, promotion,
+sizing from the reference increments and the operator risk file, then
+`run_paper_flow` with no approval. It stops at `APPROVAL_PENDING` or an earlier
+fail-closed state and submits nothing, not even to PaperBroker. The JSON
+report holds verdicts, failure codes, digests and the terminal state, never
+the account value or provider text. Daily turnover is computed from today's
+closed-order executions and unrealized P&L from promoted positions; realized
+P&L is not readable and is reported as assumed zero. Scheduling it is left to
+the operator (for example launchd); acceptance is recorded in
+`docs/releases/phase-4-acceptance.md`.

@@ -23,3 +23,4 @@ instruments:
     quantity_increment: "0.000001"
     reviewed_at: "2026-12-12T00:00:00Z"
     reviewed_by: "example-reviewer"
+    sector: "TECH"                   # optional; missing sector => risk rejects

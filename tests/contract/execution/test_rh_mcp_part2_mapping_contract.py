@@ -92,6 +92,8 @@ def test_projection_expansion_is_exactly_one_reviewed_read() -> None:
         "get_equity_tradability",
         "get_financials",
         "get_portfolio",
+        # P06-T2 Part 2 identity lookup, added 2026-12-12.
+        "search",
     }
 
     assert {capability.value for capability in pins.ReadCapability} == expected

@@ -531,6 +531,10 @@ class RobinhoodReadClient:
         """Quarterly or annual financial periods."""
         return await self._read(ReadCapability.GET_FINANCIALS, arguments)
 
+    async def read_search(self, arguments: Mapping[str, Any] | None = None) -> GatewayReadResult:
+        """Instrument lookup by symbol, for identity proofs only."""
+        return await self._read(ReadCapability.SEARCH, arguments)
+
     # -- internals ---------------------------------------------------------
 
     async def _read(
