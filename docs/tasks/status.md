@@ -40,8 +40,9 @@ Last updated: 2026-12-12
   (rh-mcp thread confirmed compatibility; wheel pin unchanged), msgpack,
   OpenTelemetry, pyasn1, pydantic-ai-slim 1.107.12, soupsieve, edgartools,
   python-discovery, pre-commit; dev constraint `virtualenv>=21.14.9,<22`.
-  orjson 3.13.0 advisories have no fixed release; ignoring them needs owner
-  approval.
+  orjson 3.13.0 advisories have no fixed release; per owner decision
+  2026-12-12 the unused `edgartools` research extra (sole orjson path, imported
+  by no module) is removed instead of ignoring the advisories.
 - **Excluded:** account binding implementation, adding `search` to the read
   projection, Part 2 wiring, pin/manifest changes, Telegram, secrets,
   deployment, Live.
