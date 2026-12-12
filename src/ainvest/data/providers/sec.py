@@ -55,6 +55,8 @@ from ainvest.schemas.research import EvidenceCitation, EvidenceKind
 if TYPE_CHECKING:
     from httpx import BaseTransport
 
+    from ainvest.secrets import SecretAccessService
+
 SOURCE: Final = "sec.edgar.v1"
 _FORMS = frozenset({"10-K", "10-Q", "8-K", "4", "10-K/A", "10-Q/A", "8-K/A", "4/A"})
 _CONCEPTS = {
@@ -501,3 +503,36 @@ def capture_company(
             reason_code="SEC_RESPONSE_INVALID",
             source=SOURCE,
         ) from None
+
+
+def capture_company_from_runtime(
+    *,
+    secrets: SecretAccessService,
+    instrument: InstrumentIdentity,
+    cik: str,
+    timeout_seconds: int = 30,
+    transport: BaseTransport | None = None,
+) -> SecEdgarAdapter:
+    """Capture using the operator's runtime ``SEC_CONTACT_IDENTITY`` secret.
+
+    Fails closed before any request when the contact is missing, unreadable or
+    not granted to the caller's role. The contact value never enters errors.
+    """
+    from ainvest.secrets import SecretAccessError, SecretId
+
+    try:
+        contact = secrets.get(SecretId.SEC_CONTACT_IDENTITY).reveal()
+    except SecretAccessError:
+        raise DataInvalidRequestError(
+            "SEC contact identity is not configured for this runtime",
+            operation=DataOperation.FUNDAMENTALS,
+            reason_code="SEC_CONTACT_MISSING",
+            source=SOURCE,
+        ) from None
+    return capture_company(
+        instrument=instrument,
+        cik=cik,
+        identity=SecretStr(contact),
+        timeout_seconds=timeout_seconds,
+        transport=transport,
+    )

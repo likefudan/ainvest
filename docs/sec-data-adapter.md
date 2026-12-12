@@ -142,6 +142,16 @@ adapter = capture_company(instrument=instrument, cik=cik, identity=contact)
 sources = ReadSources(filings=sec_filings_reader(adapter), ...)
 ```
 
-`contact` comes from protected runtime configuration. The normalized XBRL
+The contact identity is runtime configuration, never committed. Configure the
+logical secret `SecretId.SEC_CONTACT_IDENTITY` (granted to the `research` role
+only) in the deployment's secret provider, with a value such as
+`Your Name you@example.com`, then capture with
+`capture_company_from_runtime(secrets=research_secrets, instrument=..., cik=...)`.
+If the secret is missing, unreadable or requested by another role, capture
+fails closed with `SEC_CONTACT_MISSING` before any SEC request. For local
+development, bind it explicitly, e.g.
+`DevelopmentEnvironmentSecretProvider.from_process_environment(bindings={"sec/contact": "AINVEST_SEC_CONTACT"}, deployment_environment="development")`
+with `SecretRef(SecretId.SEC_CONTACT_IDENTITY, "sec/contact")`, and export
+`AINVEST_SEC_CONTACT` yourself. The normalized XBRL
 fundamentals are not yet exposed as a research tool; adding one changes the
 agent's tool contract and is tracked separately.
