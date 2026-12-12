@@ -32,10 +32,10 @@ The complete command interface is:
 | `./scripts/dev unit` | Run isolated unit tests |
 | `./scripts/dev contract` | Run public/provider contract tests |
 | `./scripts/dev integration` | Run cross-component integration tests |
-| `./scripts/dev test` | Run all tests with branch coverage |
+| `./scripts/dev test` | Run all tests in parallel (pytest-xdist) with branch coverage |
 | `./scripts/dev export-schemas` | Write or `--check` committed JSON Schema snapshots |
 | `./scripts/dev audit` | Audit every locked dependency group and optional extra |
-| `./scripts/dev verify` | Run the lock, formatting, lint, type, suite, and coverage gates |
+| `./scripts/dev verify` | Run the lock, formatting, lint, type, schema, and full-suite coverage gates (the suite runs once) |
 
 Schema compatibility rules and Strategy API version ranges are documented in
 [`docs/schema-versioning.md`](schema-versioning.md). Committed snapshots live

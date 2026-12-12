@@ -1,5 +1,6 @@
 """Actual exchange schedules, not synthetic holiday arithmetic."""
 
+import json
 import subprocess
 import sys
 from datetime import date, datetime
@@ -12,52 +13,67 @@ from ainvest.data import calendar as module
 from ainvest.data.calendar import ExchangeCalendar
 from ainvest.data.calendar_port import SessionStatus
 
-
-@pytest.mark.parametrize(
-    ("moment", "status"),
-    [
-        ("2026-03-06T14:30:00Z", "OPEN"),
-        ("2026-03-09T13:29:59Z", "CLOSED"),
-        ("2026-03-09T13:30:00Z", "OPEN"),
-        ("2026-03-09T20:00:00Z", "CLOSED"),
-        ("2026-11-02T14:30:00Z", "OPEN"),
-        ("2026-11-26T16:00:00Z", "HOLIDAY"),
-        ("2026-11-27T17:59:59Z", "OPEN"),
-        ("2026-11-27T18:00:00Z", "EARLY_CLOSED"),
-        ("2026-07-04T15:00:00Z", "CLOSED"),
-        ("2026-07-03T15:00:00Z", "HOLIDAY"),
-        ("2026-03-09T09:30:00-04:00", "OPEN"),
-        ("2027-01-04T15:00:00Z", "UNKNOWN"),
-        ("2026-03-09T09:30:00", "UNKNOWN"),
-    ],
+_CASES = (
+    ("2026-03-06T14:30:00Z", "OPEN"),
+    ("2026-03-09T13:29:59Z", "CLOSED"),
+    ("2026-03-09T13:30:00Z", "OPEN"),
+    ("2026-03-09T20:00:00Z", "CLOSED"),
+    ("2026-11-02T14:30:00Z", "OPEN"),
+    ("2026-11-26T16:00:00Z", "HOLIDAY"),
+    ("2026-11-27T17:59:59Z", "OPEN"),
+    ("2026-11-27T18:00:00Z", "EARLY_CLOSED"),
+    ("2026-07-04T15:00:00Z", "CLOSED"),
+    ("2026-07-03T15:00:00Z", "HOLIDAY"),
+    ("2026-03-09T09:30:00-04:00", "OPEN"),
+    ("2027-01-04T15:00:00Z", "UNKNOWN"),
+    ("2026-03-09T09:30:00", "UNKNOWN"),
 )
-def test_calendar(moment: str, status: str) -> None:
-    # Keep pandas out of the pytest parent: Linux child peak RSS can inherit
-    # the parent's pre-exec high water and trip unrelated strategy watchdogs.
-    subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            """
+
+# Keep pandas out of the pytest parent: Linux child peak RSS can inherit the
+# parent's pre-exec high water and trip unrelated strategy watchdogs. One child
+# evaluates every case (importing pandas once instead of once per case) and
+# reports the observed statuses; each parametrized case then checks its own.
+_CHILD = """
+import json
 import sys
 from datetime import date, datetime
 from ainvest.data.calendar import ExchangeCalendar
 from ainvest.data.calendar_port import MarketCalendar
 calendar = ExchangeCalendar(valid_from=date(2026, 1, 1), valid_through=date(2026, 12, 31))
 assert isinstance(calendar, MarketCalendar)
-moment, status = sys.argv[1:]
-for venue in ('XNYS', 'XNAS'):
-    assert calendar.session_status(datetime.fromisoformat(moment), exchange=venue).value == status
-assert calendar.is_regular_session_open(datetime.fromisoformat(moment)) == (status == 'OPEN')
-""",
-            moment,
-            status,
-        ],
+observed = {}
+for moment in sys.argv[1:]:
+    when = datetime.fromisoformat(moment)
+    observed[moment] = {
+        "XNYS": calendar.session_status(when, exchange="XNYS").value,
+        "XNAS": calendar.session_status(when, exchange="XNAS").value,
+        "regular_open": calendar.is_regular_session_open(when),
+    }
+print(json.dumps(observed))
+"""
+
+
+@pytest.fixture(scope="module")
+def observed_statuses() -> dict[str, dict[str, object]]:
+    completed = subprocess.run(
+        [sys.executable, "-c", _CHILD, *(moment for moment, _ in _CASES)],
         check=True,
         capture_output=True,
         text=True,
-        timeout=20,
+        timeout=60,
     )
+    result: dict[str, dict[str, object]] = json.loads(completed.stdout)
+    return result
+
+
+@pytest.mark.parametrize(("moment", "status"), _CASES)
+def test_calendar(
+    moment: str, status: str, observed_statuses: dict[str, dict[str, object]]
+) -> None:
+    observed = observed_statuses[moment]
+    assert observed["XNYS"] == status
+    assert observed["XNAS"] == status
+    assert observed["regular_open"] == (status == "OPEN")
 
 
 def test_unknown_venue_and_bad_bounds() -> None:
