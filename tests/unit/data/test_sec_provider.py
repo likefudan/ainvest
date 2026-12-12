@@ -23,8 +23,19 @@ from ainvest.data.ports import (
     DataUpstreamError,
 )
 from ainvest.data.providers import sec
-from ainvest.data.providers.sec import SecEdgarAdapter, capture_company
+from ainvest.data.providers.sec import (
+    SecEdgarAdapter,
+    capture_company,
+    capture_company_from_runtime,
+)
 from ainvest.schemas.common import AssetType, InstrumentIdentity, QualityFlag
+from ainvest.secrets import (
+    MemorySecretProvider,
+    SecretAccessService,
+    SecretId,
+    SecretRef,
+    ServiceRole,
+)
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/sec"
 CAPTURED = datetime(2026, 5, 4, tzinfo=UTC)
@@ -285,3 +296,56 @@ def test_evidence_context_cannot_be_silently_repaired(damage: str) -> None:
         facts["facts"]["us-gaap"]["Assets"]["units"]["USD"][0]["start"] = "2026-01-01"
     with pytest.raises(DataSchemaError):
         adapter(company, facts)
+
+
+def _runtime(role: ServiceRole, values: dict[str, str]) -> SecretAccessService:
+    reference = SecretRef(SecretId.SEC_CONTACT_IDENTITY, "runtime/sec-contact")
+    return SecretAccessService(
+        role,
+        MemorySecretProvider(values, allowed_references=("runtime/sec-contact",)),
+        {SecretId.SEC_CONTACT_IDENTITY: reference},
+    )
+
+
+def test_runtime_contact_is_used_as_user_agent() -> None:
+    company, facts = documents()
+    agents: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        agents.append(request.headers["user-agent"])
+        return httpx.Response(200, json=company if "/submissions/" in request.url.path else facts)
+
+    provider = capture_company_from_runtime(
+        secrets=_runtime(
+            ServiceRole.RESEARCH, {"runtime/sec-contact": "Synthetic test test@example.invalid"}
+        ),
+        instrument=adapter().instrument,
+        cik="1234",
+        transport=httpx.MockTransport(respond),
+    )
+    assert agents == ["Synthetic test test@example.invalid"] * 2
+    assert provider.instrument == adapter().instrument
+
+
+@pytest.mark.parametrize(
+    "role,values",
+    [
+        (ServiceRole.RESEARCH, {}),
+        (ServiceRole.APPROVAL, {"runtime/sec-contact": "Synthetic test test@example.invalid"}),
+    ],
+)
+def test_runtime_contact_missing_or_denied_fails_before_any_request(
+    role: ServiceRole, values: dict[str, str]
+) -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no SEC request without a contact identity")
+
+    with pytest.raises(DataInvalidRequestError) as caught:
+        capture_company_from_runtime(
+            secrets=_runtime(role, values),
+            instrument=adapter().instrument,
+            cik="1234",
+            transport=httpx.MockTransport(respond),
+        )
+    assert caught.value.reason_code == "SEC_CONTACT_MISSING"
+    assert "example.invalid" not in str(caught.value)
