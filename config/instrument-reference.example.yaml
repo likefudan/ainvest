@@ -1,0 +1,25 @@
+# Example operator-reviewed instrument reference (synthetic; NOT reviewed).
+#
+# Owner decision 2026-12-12: canonical identity facts that the pinned Robinhood
+# read surface does not supply (listing MIC, currency, price tick, quantity
+# increment) come from this operator-reviewed table, joined at read time to the
+# (instrument_id, symbol) pair Robinhood itself reports. Any mismatch, missing
+# row, or stale review fails closed. See docs/robinhood-promotion-evidence.md.
+#
+# This table is NOT a risk allowlist and grants no trading permission.
+# Copy to an untracked file and fill only values you have reviewed against the
+# listing exchange and Robinhood. Do not commit a production table.
+
+schema_version: "1.0"
+reference_version: "example-0"
+instruments:
+  - symbol: "EXMPL"
+    robinhood_instrument_id: "00000000-example-only-not-reviewed"
+    exchange_mic: "XNAS"
+    currency: "USD"
+    asset_type: "EQUITY"
+    country: "US"
+    price_increment: "0.01"
+    quantity_increment: "0.000001"
+    reviewed_at: "2026-12-12T00:00:00Z"
+    reviewed_by: "example-reviewer"

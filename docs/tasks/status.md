@@ -5,7 +5,61 @@ records who owns a task, the exact source state they inherited, their permitted
 write scope, dependencies, verification contract, blockers, and handoff. It is
 not a substitute for the task card in `IMPLEMENTATION_TODO.md`.
 
-Last updated: 2026-10-05
+Last updated: 2026-12-12
+
+## Execution envelope: P06-T2 Part 2 regular-session proof
+
+- **Owner / status:** Claude project thread, `in_review`, 2026-12-12; owner
+  asked to keep advancing ainvest; Paper-only, no Live work.
+- **Branch / immutable base:** `claude/project-thread-05tg39` from #207 squash
+  `7f3fd19`. Claim and implementation are combined in one PR for review; the
+  owner may ask to split them.
+- **Authority / dependencies:** P06-T2 Part 2 promotion prerequisite
+  "regular-session evidence"; P06-T1, P04-T3 calendar and the v0.4.4 pin are
+  merged. DEC-012 remains proposed.
+- **Allowed paths:** `src/ainvest/execution/robinhood/{session_proof,identity_proof,instrument_reference_tool,account_binding}.py`,
+  `src/ainvest/risk/config_file.py`, `config/risk-rules.example.yaml`,
+  `docs/decisions/README.md` (DEC-012 row only),
+  matching `tests/unit/execution/robinhood/test_*.py`,
+  `config/instrument-reference.example.yaml`, the `ainvest-instrument-reference`
+  script entry and narrow advisory-driven constraint/lock changes in
+  `pyproject.toml`/`uv.lock`, `docs/robinhood-promotion-evidence.md`, this tracker.
+- **Owner decision 2026-12-12:** canonical identity facts come from an
+  operator-reviewed static reference table joined to Robinhood's observed
+  `(instrument_id, symbol)` pair (option A).
+- **Delivery:** separate, digest-bound `RegularSessionProof` for one quote plus
+  same-snapshot tradability: all venue times and receipt `OPEN` on XNYS and
+  XNAS calendars on one ET day, quote otherwise live-eligible, instrument
+  tradeable/active with no covering structured halt, same manifest digest.
+  Every doubt fails closed with stable reason codes. Display models still say
+  `session_unverified`; nothing is promoted into Strategy/Sizer/Risk.
+- **Identity delivery:** `verify_instrument_identity` builds `InstrumentIdentity`
+  plus increments only from a fresh reviewed row that matches the provider ID and
+  symbol and a same-snapshot active, tradeable tradability read; draft/approve/
+  check maintenance CLI over local files only.
+- **Dependency refresh:** new advisories made the required audit fail on the
+  unchanged lock. Locked upgrades: certifi, filelock 4.5.1, mcp/mcp-types 2.3.0
+  (rh-mcp thread confirmed compatibility; wheel pin unchanged), msgpack,
+  OpenTelemetry, pyasn1, pydantic-ai-slim 1.107.12, soupsieve, edgartools,
+  python-discovery, pre-commit; dev constraint `virtualenv>=21.14.9,<22`.
+  orjson 3.13.0 advisories have no fixed release; per owner decision
+  2026-12-12 the unused `edgartools` research extra (sole orjson path, imported
+  by no module) is removed instead of ignoring the advisories.
+- **Account binding (owner accepted request-bound, 2026-12-12):**
+  `account_binding.read_request_bound_snapshot` brackets portfolio/positions/
+  orders reads with two `get_accounts` checks of the single active Agentic
+  account (constant-time compare) and one manifest digest; digest-only proof.
+- **DEC-012 form (owner, 2026-12-12):** limits are operator configuration via
+  `ainvest.risk.config_file.load_risk_rule_config` (fail-closed) with
+  conservative suggestions in `config/risk-rules.example.yaml`; values pending.
+- **Excluded:** adding `search` to the read projection, Part 2 wiring, pin/manifest changes, Telegram, secrets,
+  deployment, Live.
+- **Verification:** canonical setup/verify passed locally: 2272 passed,
+  1 existing optional skip, coverage 87.60%, mypy 350 files. Current-head CI
+  required before merge.
+- **Remaining Part 2 work:** compose the three proofs into the Paper promotion
+  path and set operator risk values (see
+  `docs/robinhood-promotion-evidence.md`).
 
 ## Execution envelope: DEC-009 owner-approved monthly budget record
 
