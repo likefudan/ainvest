@@ -292,3 +292,12 @@ def test_prompt_names_every_prohibited_english_word() -> None:
         if word in {"b", "w", "s"}:
             continue
         assert re.search(rf"\b{word}", SYSTEM_PROMPT), word
+
+
+def test_relaxed_filter_keeps_trading_words_and_allows_plain_words() -> None:
+    from ainvest.agents.research_agent import _PROHIBITED
+
+    for allowed in ("one of the near-term risks", "short-term order book", "returns data"):
+        assert _PROHIBITED.search(allowed) is None, allowed
+    for banned in ("BUY now", "sell", "shares", "guaranteed", "profitable", "percent", "稳赚"):
+        assert _PROHIBITED.search(banned) is not None, banned

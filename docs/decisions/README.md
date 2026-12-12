@@ -78,6 +78,12 @@ research-only: it produces an intermediate narrative that feeds a
 - Credential: `ANTHROPIC_API_KEY` (logical `SecretId.ANTHROPIC_API_KEY`),
   Research identity only, stored in the macOS Keychain or the runtime secret
   store. Never in Git, chat, fixtures, logs or PRs.
+- Narrative filter relaxed by the owner (2026-12-12): digits and any Unicode
+  numeral stay banned, and so do trading-intent / promise / amount words (buy,
+  sell, purchase, share(s), guarantee*, profit*, percent, million, billion and
+  the Chinese trading/promise terms). Plain words that caused false rejections
+  (spelled-out numbers, short, order, returns) are allowed. Prompt
+  `research-narrative-v2` states the exact list.
 - `store=false` is dropped: it was an OpenAI Responses setting. Data retention
   for the Anthropic workspace is governed by the Anthropic Console data
   settings and is recorded at provisioning time.

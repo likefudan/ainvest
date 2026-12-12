@@ -31,10 +31,12 @@ if TYPE_CHECKING:
     import httpx
 
 _RUN_LOCK = Lock()
+# Owner relaxed 2026-12-12: only trading-intent, performance-promise and
+# amount words stay banned. Digits (and any Unicode numeral, including CJK
+# numerals) are still rejected separately via str.isnumeric().
 _PROHIBITED = re.compile(
-    r"\b(buy|sell|purchase|short|order|shares?|guarantee\w*|profit\w*|"
-    r"returns?|percent|million|billion|zero|one|two|three|four|five|six|seven|eight|"
-    r"nine|ten|hundred|thousand)\b|买入|卖出|下单|做多|做空|保证|稳赚|收益|[零一二三四五六七八九十百千万亿]",
+    r"\b(buy|sell|purchase|shares?|guarantee\w*|profit\w*|percent|million|billion)\b"
+    r"|买入|卖出|下单|做多|做空|保证|稳赚|收益",
     re.IGNORECASE,
 )
 

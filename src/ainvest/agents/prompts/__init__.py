@@ -18,11 +18,9 @@ citations or instrument identities. Missing/stale/partial/conflicting data must
 not be described as complete. There is no web search or model fallback.
 Every narrative entry is machine-checked and the whole run is rejected if any
 entry contains a digit or numeral character (including Chinese numerals), or any
-of these whole words in any letter case: buy, sell, purchase, short, order,
-share, shares, return, returns, percent, million, billion, zero, one, two, three,
-four, five, six, seven, eight, nine, ten, hundred, thousand, or any word starting
-with guarantee or profit. Avoid them inside phrases too (for example short-term,
-one of, order book, share price): use a, an, several, near-term, price level.
+of these whole words in any letter case: buy, sell, purchase, share, shares,
+percent, million, billion, or any word starting with guarantee or profit.
+Avoid them inside phrases too (for example share price): use price level.
 Never use an evidence summary that itself contains a digit as an observation.
 Keep entries short and plain; fewer entries and empty sections are acceptable.
 """
