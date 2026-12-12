@@ -126,5 +126,27 @@ added.
    sector, USD 2,000 daily turnover, 20% cash reserve, USD 200 daily loss,
    15 s / 5 s quote age, 25 bps spread). The operator still sets the values.
 
-With all three proofs available, the remaining Part 2 work is wiring: compose
-the proofs into the Paper promotion path (still `PaperBroker` only).
+## 4. Promotion path into Paper
+
+`ainvest.orchestrator.robinhood_promotion` is the only route from Robinhood
+reads into Strategy/Sizer/Risk:
+
+- `promote_quote` needs a verified session proof for that exact quote result
+  and a verified identity proof built from the same tradability read and
+  manifest; it returns a `MarketQuote` with the canonical identity.
+- `promote_instrument` builds risk `InstrumentMetadata` (long-only, cash, no
+  options/crypto) from the identity proof. ETFs fail closed until the
+  reference records leveraged/inverse status.
+- `promote_portfolio` maps a `BoundAccountSnapshot` into a `PortfolioSnapshot`.
+  The account must hold only cash and equities whose quotes were promoted in
+  the same run; options, crypto, futures, event contracts, mutual funds or
+  fixed income, paginated results, dollar-based or foreign open orders, and a
+  provider equity value more than 1% (min USD 1) from the recomputed value
+  all fail closed. The snapshot is Paper-scoped, buying power is capped at
+  cash, and the binding proof is returned alongside it.
+- `promoted_paper_flow_config` binds that portfolio into the strategy context
+  and always leaves `write_port` unset, so `run_paper_flow` uses
+  `PaperBroker`. An integration test drives proven reads to a simulated fill.
+
+Not yet done: a runtime command that performs these reads on a schedule, and
+the Gate 4 (`P06-T3`) capability audit and acceptance record.

@@ -7,10 +7,26 @@ not a substitute for the task card in `IMPLEMENTATION_TODO.md`.
 
 Last updated: 2026-12-12
 
+## Execution envelope: P06-T2 Part 2 promotion wiring
+
+- **Owner / status:** Claude project thread, `in_review`, 2026-12-12. Owner
+  approved self-review and merge of #208 and continuing the wiring, Paper only.
+- **Branch / base:** `claude/project-thread-05tg39` from #208 squash `e833199`.
+- **Delivery:** `src/ainvest/orchestrator/robinhood_promotion.py` promotes a
+  quote (verified session + identity proofs, digest-bound), instrument metadata
+  (equities only; ETFs fail closed), and a Paper-scoped portfolio from a
+  request-bound snapshot (cash + promoted equities only, unpaged, share-based
+  open orders, provider equity within 1%/USD 1, buying power capped at cash);
+  `promoted_paper_flow_config` never sets a write port. Integration tests in
+  `tests/integration/test_robinhood_promotion.py` drive proven reads to a
+  PaperBroker fill and cover fail-closed cases.
+- **Excluded:** scheduled runtime command, Gate 4 capability audit/acceptance,
+  `search` projection, Telegram, deployment, any live broker path.
+
 ## Execution envelope: P06-T2 Part 2 regular-session proof
 
-- **Owner / status:** Claude project thread, `in_review`, 2026-12-12; owner
-  asked to keep advancing ainvest; Paper-only, no Live work.
+- **Owner / status:** Claude project thread, `merged` (#208, squash
+  `e833199`), 2026-12-12; owner asked to keep advancing ainvest; Paper only.
 - **Branch / immutable base:** `claude/project-thread-05tg39` from #207 squash
   `7f3fd19`. Claim and implementation are combined in one PR for review; the
   owner may ask to split them.
