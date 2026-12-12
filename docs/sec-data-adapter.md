@@ -154,7 +154,7 @@ fails closed with `SEC_CONTACT_MISSING` before any SEC request. For local
 development, bind it explicitly, e.g.
 `DevelopmentEnvironmentSecretProvider.from_process_environment(bindings={"sec/contact": "AINVEST_SEC_CONTACT"}, deployment_environment="development")`
 with `SecretRef(SecretId.SEC_CONTACT_IDENTITY, "sec/contact")`, and export
-`AINVEST_SEC_CONTACT` yourself. 
+`AINVEST_SEC_CONTACT` yourself.
 
 `sec_fundamentals_reader(adapter)` feeds the research `fundamentals` tool from
 the same capture: the normalized revenue, net income, operating income, assets
