@@ -333,6 +333,16 @@ class SecEdgarAdapter:
             )
         return tuple(result)
 
+    @property
+    def instrument(self) -> InstrumentIdentity:
+        """Caller-verified canonical identity this capture is bound to."""
+        return self._instrument
+
+    @property
+    def provenance(self) -> Provenance:
+        """Capture-time provenance shared by every item of this capture."""
+        return self._provenance
+
     def get_filings(self, *, as_of: datetime) -> tuple[SecFilingMetadata, ...]:
         """Return cached metadata only when this capture was known by the cutoff."""
         return self._filings if self._captured <= ensure_utc(as_of) else ()

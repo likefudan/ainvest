@@ -121,3 +121,27 @@ Real-source acceptance still needs a legitimate owner-supplied contact identity
 and an explicitly verified company/instrument mapping. Do not enable a research
 runner or call SEC simply because this module was imported. No staging poller,
 OpenAI budget, strategy, risk limit or Live switch is changed by this task.
+
+## Research composition
+
+`ainvest.agents.tools.sec_filings_reader(adapter)` turns one captured
+`SecEdgarAdapter` into the `ReadSources.filings` reader used by the research
+tools that build a `ResearchPacket`. It performs no I/O and selects only
+filings accepted by the run's cutoff, newest first, at most 100 per page
+(`has_more` marks truncation). The tool runner still enforces identity,
+`www.sec.gov` document hosts, future-data rejection and `PARTIAL` quality, so
+a capture taken after the research cutoff fails with `FUTURE_DATA` rather than
+being backdated. Each accession becomes a `filing:sec.edgar/<accession>`
+citation. This supplies research evidence only; it does not create a trade
+signal, change strategy inputs or contact SEC on its own.
+
+Typical operator composition:
+
+```python
+adapter = capture_company(instrument=instrument, cik=cik, identity=contact)
+sources = ReadSources(filings=sec_filings_reader(adapter), ...)
+```
+
+`contact` comes from protected runtime configuration. The normalized XBRL
+fundamentals are not yet exposed as a research tool; adding one changes the
+agent's tool contract and is tracked separately.
