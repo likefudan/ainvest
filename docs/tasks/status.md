@@ -17,22 +17,39 @@ Last updated: 2026-12-12
 - **Authority / dependencies:** P06-T2 Part 2 promotion prerequisite
   "regular-session evidence"; P06-T1, P04-T3 calendar and the v0.4.4 pin are
   merged. DEC-012 remains proposed.
-- **Allowed paths:** `src/ainvest/execution/robinhood/session_proof.py`,
-  `tests/unit/execution/robinhood/test_session_proof.py`,
-  `docs/robinhood-promotion-evidence.md`, this tracker.
+- **Allowed paths:** `src/ainvest/execution/robinhood/{session_proof,identity_proof,instrument_reference_tool}.py`,
+  matching `tests/unit/execution/robinhood/test_*.py`,
+  `config/instrument-reference.example.yaml`, the `ainvest-instrument-reference`
+  script entry and narrow advisory-driven constraint/lock changes in
+  `pyproject.toml`/`uv.lock`, `docs/robinhood-promotion-evidence.md`, this tracker.
+- **Owner decision 2026-12-12:** canonical identity facts come from an
+  operator-reviewed static reference table joined to Robinhood's observed
+  `(instrument_id, symbol)` pair (option A).
 - **Delivery:** separate, digest-bound `RegularSessionProof` for one quote plus
   same-snapshot tradability: all venue times and receipt `OPEN` on XNYS and
   XNAS calendars on one ET day, quote otherwise live-eligible, instrument
   tradeable/active with no covering structured halt, same manifest digest.
   Every doubt fails closed with stable reason codes. Display models still say
   `session_unverified`; nothing is promoted into Strategy/Sizer/Risk.
-- **Excluded:** account binding and canonical identity implementation, Part 2
-  wiring, pin/manifest changes, Telegram, secrets, deployment, Live.
+- **Identity delivery:** `verify_instrument_identity` builds `InstrumentIdentity`
+  plus increments only from a fresh reviewed row that matches the provider ID and
+  symbol and a same-snapshot active, tradeable tradability read; draft/approve/
+  check maintenance CLI over local files only.
+- **Dependency refresh:** new advisories made the required audit fail on the
+  unchanged lock. Locked upgrades: certifi, filelock 4.5.1, mcp/mcp-types 2.3.0
+  (rh-mcp thread confirmed compatibility; wheel pin unchanged), msgpack,
+  OpenTelemetry, pyasn1, pydantic-ai-slim 1.107.12, soupsieve, edgartools,
+  python-discovery, pre-commit; dev constraint `virtualenv>=21.14.9,<22`.
+  orjson 3.13.0 advisories have no fixed release; ignoring them needs owner
+  approval.
+- **Excluded:** account binding implementation, adding `search` to the read
+  projection, Part 2 wiring, pin/manifest changes, Telegram, secrets,
+  deployment, Live.
 - **Verification:** canonical setup/verify passed locally: 2272 passed,
   1 existing optional skip, coverage 87.60%, mypy 350 files. Current-head CI
   required before merge.
 - **Remaining Part 2 blockers:** owner choice on request-bound account binding
-  and on the canonical identity source (see
+  (see
   `docs/robinhood-promotion-evidence.md`), then DEC-012 for any non-test
   Paper proposal.
 

@@ -53,30 +53,60 @@ same snapshot still shows that number as the single active Agentic account.
 Whether request-bound evidence is acceptable for Paper promotion is an owner
 review question (see "Owner decisions" below). Not implemented here.
 
-## 3. Canonical instrument identity — not available from the pinned surface
+## 3. Canonical instrument identity — operator-reviewed reference (owner chose A)
 
-`InstrumentIdentity` needs instrument ID, symbol, exchange MIC, currency,
-asset type, identity timestamp, tradability, price tick and quantity
-increment. The pinned reads supply only instrument ID (via `search`), symbol,
-tradability flags and a country code. No allowed read supplies listing MIC,
-trading currency, tick size or quantity increment. Options:
+The pinned reads supply only instrument ID and symbol (via `search`, orders),
+tradability flags and a country code; no allowed read supplies listing MIC,
+trading currency, tick size or quantity increment. On 2026-12-12 the owner
+chose an operator-reviewed static reference table over waiting for a provider
+tool or adding a second data provider.
 
-- **A. Operator-reviewed static reference** for each allowlisted symbol (MIC,
-  currency, tick, increment), joined to Robinhood's instrument ID and symbol at
-  read time; any mismatch or missing row fails closed. Smallest change, no new
-  provider surface, but the reference must be reviewed when the allowlist
-  changes.
-- **B. Wait for a provider instrument-detail tool.** The `rh-mcp` drift
-  automation will surface any new tool as default-denied; it would then need
-  its own review and a deliberate pin update.
-- **C. Second reference-data provider.** Adds a new dependency and secret, and
-  conflicts with the "no alternative provider" rule unless scoped to identity
-  only.
+`ainvest.execution.robinhood.identity_proof.verify_instrument_identity` builds
+a canonical `InstrumentIdentity` plus price/quantity increments only when:
+
+- the reviewed table (`InstrumentReferenceTable`, example in
+  `config/instrument-reference.example.yaml`) has exactly one row for the
+  symbol, reviewed no longer ago than the caller's maximum age and not in the
+  future. Rows are limited to US-listed USD equities/ETFs on XNYS, XNAS, ARCX,
+  BATS or XASE, with positive increments; every field is required;
+- a provider read in the same snapshot observed the same
+  `(instrument_id, symbol)` pair as the row;
+- the same-snapshot tradability read is for that symbol, tradeable, active,
+  and its country (when present) matches the row; both reads share the pinned
+  manifest digest.
+
+The table is loaded with safe YAML, a 256 KiB bound and no symlinks. It is
+not the risk allowlist and grants no trading permission. Keep the real table
+untracked, like other production allowlists.
+
+### Maintaining the table
+
+`ainvest-instrument-reference` keeps upkeep to reviewing a diff:
+
+1. Download Nasdaq Trader's public `nasdaqlisted.txt` and `otherlisted.txt`.
+2. `draft --symbols ... --nasdaq-listed ... --other-listed ... --current table.yaml --out draft.yaml`
+   fills MIC and ETF/equity from the directories (test issues, deficient
+   Nasdaq issuers, IEX listings and symbols listed in both files are
+   excluded), the SEC Rule 612 penny tick, whole-share quantity increments
+   unless `--fractional` lists the symbol, and carries Robinhood instrument IDs
+   forward from the current table or explicit `--instrument-id SYMBOL=ID`.
+   It prints added/changed/removed/unresolved symbols and never guesses.
+3. `approve --draft draft.yaml --reviewer NAME --version V --out new.yaml`
+   stamps review time and reviewer; outputs never overwrite existing files.
+4. `check --table table.yaml --symbols ... --max-age-days 90` exits non-zero
+   when a symbol is missing or stale, suitable for a scheduled reminder.
+
+The tool reads local files only. New symbols still need their Robinhood
+instrument ID supplied once; making that automatic requires adding the
+allowed, non-mutating `search` read to ainvest's named read projection, which
+is a reviewed P06-T0 scope change left for a follow-up. The penny tick assumes
+instruments priced at or above USD 1; sub-dollar instruments should not be
+added.
 
 ## Owner decisions needed before Part 2 can be claimed
 
 1. Accept request-bound account binding (section 2) for Paper promotion, or
    require something stronger.
-2. Choose the identity source (section 3). Recommended: option A.
+2. ~~Choose the identity source~~: decided 2026-12-12, operator-reviewed table.
 3. `DEC-012` risk limits remain required; without them every Paper proposal is
    rejected even with all three proofs.
