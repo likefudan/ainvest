@@ -154,6 +154,11 @@ fails closed with `SEC_CONTACT_MISSING` before any SEC request. For local
 development, bind it explicitly, e.g.
 `DevelopmentEnvironmentSecretProvider.from_process_environment(bindings={"sec/contact": "AINVEST_SEC_CONTACT"}, deployment_environment="development")`
 with `SecretRef(SecretId.SEC_CONTACT_IDENTITY, "sec/contact")`, and export
-`AINVEST_SEC_CONTACT` yourself. The normalized XBRL
-fundamentals are not yet exposed as a research tool; adding one changes the
-agent's tool contract and is tracked separately.
+`AINVEST_SEC_CONTACT` yourself.
+
+`sec_fundamentals_reader(adapter)` feeds the research `fundamentals` tool from
+the same capture: the normalized revenue, net income, operating income, assets
+and liabilities observations whose filing was accepted by the cutoff, newest
+period first, at most 40 (`has_more` on truncation). Each observation keeps its
+`FilingReference` and accession citation; results stay `PARTIAL`. These are
+reported facts for research narrative only, not strategy inputs.

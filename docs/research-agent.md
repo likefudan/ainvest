@@ -28,9 +28,9 @@ presence check is repeated at invocation, not only when creating the adapter.
 
 Each attempt constructs a new Pydantic AI agent with no message history,
 `previous_response_id` or server conversation identifier. Local messages inside
-one attempt retain tool results so the model can cite them. Eight strict,
+one attempt retain tool results so the model can cite them. Nine strict,
 parameter-free named functions are exposed: quote, price book, history,
-indicators, filings, news, concentration and buying power. Instrument, cutoff
+indicators, filings, fundamentals, news, concentration and buying power. Instrument, cutoff
 and historical grid are caller-bound, not model-controlled. No generic broker
 dispatcher, OAuth/MCP session, account identifier or write tool crosses the
 boundary. Actual data readers retain the trust/timeout limitations documented
