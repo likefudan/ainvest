@@ -94,7 +94,7 @@ class ResearchRunRecord(DomainModel):
     schema_version: Literal["1.0"] = "1.0"
     run_id: StableId
     model_id: Literal["claude-opus-5-5"] = "claude-opus-5-5"
-    prompt_version: Literal["research-narrative-v1"] = "research-narrative-v1"
+    prompt_version: Literal["research-narrative-v2"] = "research-narrative-v2"
     tool_schema_version: Literal["research-tools-v1"] = "research-tools-v1"
     prompt_digest: Digest
     tool_schema_digest: Digest

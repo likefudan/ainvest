@@ -277,3 +277,27 @@ def test_slow_tool_timeout_does_not_join_default_executor() -> None:
             assert tools.quote().error_code in {"RUN_CLOSED", "RUN_BUSY"}
         finally:
             release.set()
+
+
+def test_prompt_names_every_prohibited_english_word() -> None:
+    """The model is told the exact filter it is checked against (prompt v2)."""
+    import re
+
+    from ainvest.agents.prompts import PROMPT_VERSION, SYSTEM_PROMPT
+    from ainvest.agents.research_agent import _PROHIBITED
+
+    assert PROMPT_VERSION == "research-narrative-v2"
+    words = re.findall(r"[a-z]+", _PROHIBITED.pattern.split(")\\b")[0])
+    for word in words:
+        if word in {"b", "w", "s"}:
+            continue
+        assert re.search(rf"\b{word}", SYSTEM_PROMPT), word
+
+
+def test_relaxed_filter_keeps_trading_words_and_allows_plain_words() -> None:
+    from ainvest.agents.research_agent import _PROHIBITED
+
+    for allowed in ("one of the near-term risks", "short-term order book", "returns data"):
+        assert _PROHIBITED.search(allowed) is None, allowed
+    for banned in ("BUY now", "sell", "shares", "guaranteed", "profitable", "percent", "稳赚"):
+        assert _PROHIBITED.search(banned) is not None, banned

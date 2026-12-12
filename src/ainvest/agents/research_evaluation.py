@@ -85,7 +85,7 @@ class ResearchEvalReport(DomainModel):
     evaluator_version: Literal["research-eval-v1"] = "research-eval-v1"
     qualification: Literal["offline_software_only"] = "offline_software_only"
     model_id: Literal["claude-opus-5-5"] = "claude-opus-5-5"
-    prompt_version: Literal["research-narrative-v1"] = "research-narrative-v1"
+    prompt_version: Literal["research-narrative-v2"] = "research-narrative-v2"
     tool_version: Literal["research-tools-v1"] = "research-tools-v1"
     prompt_digest: Digest
     tool_schema_digest: Digest
