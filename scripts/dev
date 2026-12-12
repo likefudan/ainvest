@@ -83,19 +83,22 @@ run_type_check() {
 }
 
 run_unit() {
-  uv run --locked pytest tests/unit
+  uv run --locked pytest -n auto tests/unit
 }
 
 run_contract() {
-  uv run --locked pytest tests/contract
+  uv run --locked pytest -n auto tests/contract
 }
 
 run_integration() {
-  uv run --locked pytest tests/integration
+  uv run --locked pytest -n auto tests/integration
 }
 
 run_test() {
+  # pytest-xdist spreads the suite over every CPU; pytest-cov combines the
+  # workers' data, so the coverage gate below still sees the whole suite.
   uv run --locked pytest \
+    -n auto \
     --cov=ainvest \
     --cov-report=term-missing \
     --cov-fail-under=80
@@ -177,10 +180,11 @@ case "${1:-}" in
     run_format_check
     run_lint
     run_type_check
-    run_unit
     run_export_schemas_check
-    run_contract
-    run_integration
+    # `test` runs the whole `tests/` tree (unit, contract, integration, gates,
+    # faults, evals) once, under the coverage gate. Running the unit, contract
+    # and integration subsets first ran most of the suite twice for no extra
+    # assurance.
     run_test
     ;;
   help | --help | -h)

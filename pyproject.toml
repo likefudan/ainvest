@@ -87,6 +87,7 @@ test = [
     "jsonschema[format]>=4.26,<5",
     "pytest>=8.3,<10",
     "pytest-cov>=6,<8",
+    "pytest-xdist>=3.6,<4",
     "respx>=0.22,<1",
     "types-jsonschema>=4.26,<5",
 ]
