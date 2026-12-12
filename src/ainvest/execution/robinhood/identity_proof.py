@@ -64,6 +64,7 @@ ReviewerId = Annotated[
     StringConstraints(pattern=r"^[A-Za-z0-9_.@-]{1,64}$", min_length=1, max_length=64),
 ]
 CountryCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
+SectorLabel = Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]{0,63}$")]
 
 
 class ReviewedInstrument(DomainModel):
@@ -79,6 +80,9 @@ class ReviewedInstrument(DomainModel):
     quantity_increment: PositiveDecimal
     reviewed_at: UtcDateTime
     reviewed_by: ReviewerId
+    #: Operator sector label for risk sector limits. Optional here; a missing
+    #: sector makes the risk sector rule reject the candidate (fail closed).
+    sector: SectorLabel | None = None
 
     @model_validator(mode="after")
     def _first_release_bounds(self) -> Self:

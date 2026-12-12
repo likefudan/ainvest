@@ -121,6 +121,7 @@ class DraftResult:
 
 
 _COMPARED: Final = (
+    "sector",
     "robinhood_instrument_id",
     "exchange_mic",
     "asset_type",
@@ -136,6 +137,7 @@ def build_draft(
     current: InstrumentReferenceTable | None,
     instrument_ids: Mapping[str, str],
     fractional: frozenset[str],
+    sectors: Mapping[str, str] | None = None,
 ) -> DraftResult:
     """Draft rows for ``symbols`` and diff them against ``current``."""
 
@@ -162,13 +164,18 @@ def build_draft(
             "price_increment": str(PENNY_TICK),
             "quantity_increment": str(FRACTIONAL_SHARE if symbol in fractional else WHOLE_SHARE),
         }
+        sector = (sectors or {}).get(symbol) or (
+            existing[symbol].sector if symbol in existing else None
+        )
+        if sector is not None:
+            row["sector"] = sector
         result.rows.append(row)
         old = existing.get(symbol)
         if old is None:
             result.added.append(symbol)
             continue
         old_values = old.model_dump(mode="json")
-        diffs = [key for key in _COMPARED if str(old_values[key]) != str(row[key])]
+        diffs = [key for key in _COMPARED if str(old_values.get(key)) != str(row.get(key))]
         if diffs:
             result.changed[symbol] = diffs
     wanted = set(symbols)
@@ -258,6 +265,7 @@ def _parser() -> argparse.ArgumentParser:
     draft.add_argument("--current", type=Path)
     draft.add_argument("--instrument-id", action="append", default=[])
     draft.add_argument("--fractional", default="")
+    draft.add_argument("--sector", action="append", default=[])
     draft.add_argument("--out", type=Path, required=True)
     approve = sub.add_parser("approve")
     approve.add_argument("--draft", type=Path, required=True)
@@ -286,6 +294,7 @@ def run(argv: Sequence[str], *, out: TextIO, now: datetime | None = None) -> int
                 current=current,
                 instrument_ids=_pairs(args.instrument_id),
                 fractional=frozenset(_symbols(args.fractional)) if args.fractional else frozenset(),
+                sectors={k: v.upper() for k, v in _pairs(args.sector).items()},
             )
             if result.rows:
                 _write_new(args.out, {"draft": True, "instruments": result.rows})

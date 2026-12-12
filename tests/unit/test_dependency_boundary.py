@@ -226,6 +226,7 @@ def test_console_scripts_are_narrow_and_additive(
         "ainvest-strategy-conformance": "ainvest.strategy_conformance.cli:main",
         "ainvest-paper-flow": "ainvest.orchestrator.cli:main",
         "ainvest-gate3-rehearsal": "ainvest.orchestrator.gate3_rehearsal:main",
+        "ainvest-gate4-rehearsal": "ainvest.orchestrator.gate4_rehearsal:main",
         "ainvest-instrument-reference": (
             "ainvest.execution.robinhood.instrument_reference_tool:main"
         ),

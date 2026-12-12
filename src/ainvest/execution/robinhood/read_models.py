@@ -840,6 +840,23 @@ class ClosedOrdersRead(DomainModel):
         return self
 
 
+class InstrumentSearchRead(DomainModel):
+    """Exact-symbol ``search`` match used only as identity-proof evidence."""
+
+    schema_version: SchemaVersion = SCHEMA_VERSION_V1
+    query_symbol: Symbol
+    instrument: PartialInstrumentReference | None = None
+    evidence: RobinhoodReadEvidence
+
+    @model_validator(mode="after")
+    def _match_is_exact(self) -> Self:
+        if self.instrument is not None and (
+            self.instrument.symbol != self.query_symbol or self.instrument.instrument_id is None
+        ):
+            raise ValueError("search match must be the exact queried symbol with an ID")
+        return self
+
+
 __all__ = [
     "CLOSED_ORDER_STATES",
     "OPEN_ORDER_STATES",
@@ -874,6 +891,7 @@ __all__ = [
     "HistoricalSeriesRead",
     "HistoricalSession",
     "HistoricalsRead",
+    "InstrumentSearchRead",
     "MarketHours",
     "NamedUntrustedText",
     "NormalizedUnit",

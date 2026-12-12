@@ -267,6 +267,10 @@ class ReadCapability(StrEnum):
     GET_EQUITY_TRADABILITY = "get_equity_tradability"
     GET_FINANCIALS = "get_financials"
     GET_PORTFOLIO = "get_portfolio"
+    #: Instrument lookup, added 2026-12-12 for P06-T2 Part 2 identity proofs:
+    #: it is the only allowed read that reports Robinhood's ``instrument_id``
+    #: for a symbol the account has never traded. Bounded query input only.
+    SEARCH = "search"
 
 
 #: Exactly the wire strings :class:`ReadCapability` is allowed to carry.
@@ -284,6 +288,7 @@ READ_CAPABILITY_WIRE_NAMES: Final[dict[str, str]] = {
     "GET_EQUITY_TRADABILITY": "get_equity_tradability",
     "GET_FINANCIALS": "get_financials",
     "GET_PORTFOLIO": "get_portfolio",
+    "SEARCH": "search",
 }
 
 # ---------------------------------------------------------------------------
