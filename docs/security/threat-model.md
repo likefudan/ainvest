@@ -138,7 +138,7 @@ Hard rules:
 | Domains | Build/CI → any runtime domain |
 | Attacker | PyPI/GitHub supply chain; compromised maintainer; typosquat |
 | Impact | Critical |
-| Controls | Hash-locked dependencies; dependency groups; CI audit; secret scanning; CODEOWNERS on security/execution paths; no unofficial Robinhood clients |
+| Controls | Hash-locked dependencies; dependency groups; CI audit; secret scanning; CODEOWNERS on security/execution paths; no unofficial Robinhood clients. The one dependency that is followed automatically, `rh-mcp`, is taken only with verified build provenance from its own release workflow, and merges unattended only when the new wheel differs from the pinned one in nothing but the manifest and version (`scripts/follow_rh_mcp.py`) |
 | Tasks | `P01-T2`, `P01-T5`, `P08-T6` |
 | Planned tests | Lock-file consistency; dependency audit gate; CI fails on known critical CVEs; intentional unofficial client detection (`P01-T5`, `P08-T6`) |
 
@@ -393,9 +393,10 @@ row remains open without owner acceptance.
 | `R-008` | `T-007`, `T-014` | Prompt/tool exfiltration of non-secret portfolio context to the AI provider (Anthropic) | Medium | Minimize fields sent; no server-side conversation state; budget (`DEC-009`); accept residual model-provider confidentiality for research fields |
 | `R-009` | `T-006` | Telegram outage means no Paper approval → no trade | Low | Fail closed by design; accepted |
 | `R-010` | `T-015` | Host NTP failure could halt trading via fail-closed session/freshness checks | Low | Prefer safe halt over trading on bad time; accepted |
+| `R-011` | `T-002`, `T-011` | One GitHub account with administrator rights on `ainvest` and `rh-mcp` is the root of trust: it can change the manifest, the workflows, the reviewer passkeys and every check, and can bypass the pull-request rule. GitHub Actions may approve pull requests so that passkey-signed manifest changes finish unattended, and those changes get no independent review | Critical for Live | Not treated. Before Live: decide on a separate non-admin identity for automation, removal of the administrator bypass, and whether signed permission changes stay exempt from independent review |
 
 Open High/Critical Live items that **block Phase 07** until resolved or
-owner-accepted: `R-002`, `R-003`, `R-004`, `R-005`.
+owner-accepted: `R-002`, `R-003`, `R-004`, `R-005`, `R-011`.
 
 ## 8. Assumptions
 
@@ -415,3 +416,4 @@ owner-accepted: `R-002`, `R-003`, `R-004`, `R-005`.
 | Version | Date | Change |
 |---|---|---|
 | 1.0 | 2026-07-26 | Initial `P01-T1` threat model (`T-001`–`T-016`) |
+| 1.1 | 2026-12-13 | `T-002` records the verified `rh-mcp` follow; `R-011` records that repository write access is the root of trust |
