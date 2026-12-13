@@ -50,6 +50,9 @@ jobs:
         with:
           version: "0.11.26"
           python-version: "3.12"
+          # Most runs find nothing new and never call uv, so there is no
+          # cache directory to save and the post step would fail the run.
+          enable-cache: false
 
       - name: Re-verify the pinned release
         if: ${{ inputs.check_pinned }}
