@@ -133,7 +133,7 @@ ports:
 
 These protocols expose no provider list, fallback chain, or automatic fallback
 method. The Robinhood adapter reaches the external Non-Trading Gateway through
-an explicitly named 10-operation projection over its 35 reviewed
+an explicitly named 11-operation projection over its 35 reviewed
 `mutates=false` capabilities, and must
 fail closed when a pinned schema, manifest digest, or result is unavailable,
 incomplete, stale, or inconsistent. Offline

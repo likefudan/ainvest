@@ -2,15 +2,29 @@ name: Follow rh-mcp releases
 
 # When `rh-mcp` publishes a new reviewed release (an hourly provider refresh
 # the owner approved, or a passkey-signed permission change on the review
-# site), open a PR that moves every pin to it and merge it once CI is green.
+# site), open a PR that moves every pin to it.
+#
 # The owner decided on 2026-12-12 that a passkey-signed change runs to the end
-# without further approval. `scripts/follow_rh_mcp.py` refuses, and nothing
-# is opened, if the release closes a read ainvest calls or allows a trading
-# tool. ainvest's read projection never changes here.
+# without further approval. That holds for what was reviewed: the manifest.
+# So `scripts/follow_rh_mcp.py` first checks that the release files carry
+# build provenance from rh-mcp's own release workflow at that tag (nothing is
+# opened without it), then compares the new wheel with the pinned one. Only
+# when nothing but the manifest and the version differ does the PR merge by
+# itself once CI is green. A release that changes installed code or
+# dependencies gets a PR that waits for the owner.
+#
+# The script also refuses, and nothing is opened, if the release closes a
+# read ainvest calls or allows a trading tool. ainvest's read projection
+# never changes here.
 on:
   schedule:
     - cron: "23 * * * *"
   workflow_dispatch:
+    inputs:
+      check_pinned:
+        description: Only re-verify the provenance of the release pinned today
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,8 +51,15 @@ jobs:
           version: "0.11.26"
           python-version: "3.12"
 
+      - name: Re-verify the pinned release
+        if: ${{ inputs.check_pinned }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/follow_rh_mcp.py check-pinned
+
       - name: Find a newer rh-mcp release
         id: find
+        if: ${{ !inputs.check_pinned }}
         run: |
           latest=$(python3 scripts/follow_rh_mcp.py latest)
           pinned=$(python3 scripts/follow_rh_mcp.py pinned)
@@ -53,18 +74,23 @@ jobs:
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
       - name: Move every pin to the new release
+        id: bump
         if: ${{ steps.find.outputs.tag != '' }}
         env:
+          GH_TOKEN: ${{ github.token }}  # `gh attestation verify` reads public attestations
           TAG: ${{ steps.find.outputs.tag }}
         run: |
-          python3 scripts/follow_rh_mcp.py bump --tag "$TAG" | tee "$RUNNER_TEMP/summary.txt"
+          set -o pipefail
+          python3 scripts/follow_rh_mcp.py bump --tag "$TAG" --github-output "$GITHUB_OUTPUT" \
+            | tee "$RUNNER_TEMP/summary.txt"
           uv lock --upgrade-package rh-mcp
           uv run --frozen ruff format src/ainvest/execution/robinhood/pins.py
 
-      - name: Open the PR, start CI and merge when green
+      - name: Open the PR, start CI, and merge when green if only the manifest moved
         if: ${{ steps.find.outputs.tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTO_MERGE: ${{ steps.bump.outputs.auto_merge }}
           TAG: ${{ steps.find.outputs.tag }}
           BRANCH: ${{ steps.find.outputs.branch }}
         run: |
@@ -81,9 +107,17 @@ jobs:
             cat "$RUNNER_TEMP/summary.txt"
             echo '```'
             echo
-            echo "ainvest's read projection is unchanged. Merges automatically when CI passes."
+            if [ "$AUTO_MERGE" = "true" ]; then
+              echo "ainvest's read projection is unchanged. The release's provenance was verified and it installs the same code as the pinned one, so this merges automatically when CI passes."
+            else
+              echo "ainvest's read projection is unchanged. The release's provenance was verified, but **it changes installed code or dependencies, so this waits for the owner**."
+            fi
           } > "$RUNNER_TEMP/body.md"
           gh pr create --base main --head "$BRANCH" --title "Follow rh-mcp $TAG" \
             --body-file "$RUNNER_TEMP/body.md"
           gh workflow run ci.yml --ref "$BRANCH"
-          gh pr merge "$BRANCH" --auto --squash
+          if [ "$AUTO_MERGE" = "true" ]; then
+            gh pr merge "$BRANCH" --auto --squash
+          else
+            echo "Left for the owner: the release changes more than the manifest."
+          fi

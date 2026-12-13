@@ -12,3 +12,11 @@
 # /.github/ above.
 /scripts/research_run_approval.py @likefudan
 /scripts/run_research_live_check.py @likefudan
+# The rh-mcp pin is moved by `.github/workflows/follow-rh-mcp.yml`, which
+# merges on its own only after verifying the release's build provenance and
+# that nothing but the manifest changed (the owner's decision of 2026-12-12
+# for passkey-signed manifest changes). A pattern without an owner takes this
+# one file back out of /src/ainvest/execution/ above; the workflow and
+# `scripts/follow_rh_mcp.py` that decide stay owned.
+/src/ainvest/execution/robinhood/pins.py
+/scripts/follow_rh_mcp.py @likefudan

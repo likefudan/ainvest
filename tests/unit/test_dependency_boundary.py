@@ -431,7 +431,7 @@ def test_the_mcp_sdk_is_required_only_by_the_reviewed_gateway(
     assert requiring == {RH_MCP_DISTRIBUTION}
     assert locked_packages[RH_MCP_DISTRIBUTION]["metadata"]["requires-dist"] == [
         {"name": "httpx2", "specifier": ">=2.5.0,<3.0.0"},
-        {"name": "mcp", "specifier": ">=2.0.0,<3.0.0"},
+        {"name": "mcp", "specifier": ">=2.2.0,<3.0.0"},
     ]
 
 

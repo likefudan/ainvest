@@ -19,12 +19,27 @@ It never widens ainvest's read projection (:class:`ReadCapability`). If the
 new release closes a read ainvest calls, or opens a mutating or trading tool
 to reads, it refuses: that is a human decision, not a version bump.
 
+A tag and a release asset are only as trustworthy as whoever could publish
+them, so two things are checked before any pin moves:
+
+* **Where the files came from.** The wheel and the sdist must each carry a
+  GitHub build-provenance attestation saying they were built by
+  ``rh-mcp``'s ``release.yml``, from that tag and that commit, on a
+  GitHub-hosted runner. Without it the release is refused.
+* **What changed in what gets installed.** The new wheel is compared, file by
+  file, with the wheel ainvest pins today. If only the manifest and the
+  version differ, the follow may merge on its own. If any code, entry point
+  or dependency differs, the pull request is still opened but left for the
+  owner: a manifest review is not a code review.
+
 Usage::
 
     python scripts/follow_rh_mcp.py latest           # print the newest release tag
     python scripts/follow_rh_mcp.py bump --tag v0.4.5
+    python scripts/follow_rh_mcp.py check-pinned     # re-verify today's pin
 
-Network: public GitHub release downloads and ``git ls-remote`` only.
+Network: public GitHub release downloads, ``git ls-remote``, and
+``gh attestation verify``.
 """
 
 from __future__ import annotations
@@ -36,8 +51,10 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -50,6 +67,8 @@ FIXTURE = ROOT / "tests/fixtures/rh_mcp/current/read-manifest.json"
 DESIGN = ROOT / "design.md"
 STATUS = ROOT / "docs/tasks/status.md"
 MANIFEST_IN_WHEEL = "rh_mcp/manifests/read-manifest.json"
+RELEASE_WORKFLOW = f"{REPO}/.github/workflows/release.yml"
+MAX_WHEEL_MEMBER_BYTES = 64 * 1024 * 1024
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
@@ -96,6 +115,112 @@ def latest_tag() -> str:
     if not tags:
         raise FollowError("rh-mcp has no release tags")
     return max(tags, key=_version_key)
+
+
+Runner = Callable[[Sequence[str]], int]
+
+
+def _run_quietly(command: Sequence[str]) -> int:
+    # gh's own explanation goes to the log; it names public artifacts only.
+    return subprocess.run(command, check=False, stdout=sys.stderr, timeout=300).returncode
+
+
+def verify_attestation(
+    filename: str, content: bytes, tag: str, commit: str, run: Runner = _run_quietly
+) -> None:
+    """Refuse a release file that `release.yml` did not build from this tag.
+
+    A checksum says the bytes are the bytes that were published. This asks who
+    built them: the signed provenance must name rh-mcp's release workflow, the
+    tag, the commit the tag points at, and a GitHub-hosted runner.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / filename
+        path.write_bytes(content)
+        try:
+            code = run(
+                (
+                    "gh",
+                    "attestation",
+                    "verify",
+                    str(path),
+                    "--repo",
+                    REPO,
+                    "--signer-workflow",
+                    RELEASE_WORKFLOW,
+                    "--source-ref",
+                    f"refs/tags/{tag}",
+                    "--source-digest",
+                    commit,
+                    "--deny-self-hosted-runners",
+                )
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise FollowError(
+                f"could not run the provenance check for {filename} ({type(exc).__name__})"
+            ) from None
+    if code != 0:
+        raise FollowError(
+            f"{filename} has no valid build provenance from {RELEASE_WORKFLOW} at {tag} "
+            f"({commit}); not following this release"
+        )
+
+
+def _wheel_members(wheel: bytes, version: str) -> dict[str, bytes]:
+    """Every file in a wheel, with the version taken out of the metadata path."""
+    info = f"rh_mcp-{version}.dist-info/"
+    members: dict[str, bytes] = {}
+    with zipfile.ZipFile(io.BytesIO(wheel)) as archive:
+        for item in archive.infolist():
+            if item.is_dir():
+                continue
+            if item.file_size > MAX_WHEEL_MEMBER_BYTES:
+                raise FollowError(f"{item.filename} in the wheel is implausibly large")
+            name = item.filename
+            if name.startswith(info):
+                name = "dist-info/" + name[len(info) :]
+            if name in members:
+                raise FollowError(f"the wheel lists {item.filename} twice")
+            members[name] = archive.read(item)
+    return members
+
+
+def _metadata_headers(metadata: bytes) -> list[str]:
+    """Core metadata without the version or the README it carries as a body."""
+    head = metadata.decode("utf-8").replace("\r\n", "\n").split("\n\n", 1)[0]
+    return [line for line in head.splitlines() if not line.startswith("Version: ")]
+
+
+def _wheel_tags(wheel_file: bytes) -> list[str]:
+    lines = wheel_file.decode("utf-8").splitlines()
+    return [line for line in lines if not line.startswith("Generator: ")]
+
+
+def code_differences(
+    old_wheel: bytes, old_version: str, new_wheel: bytes, version: str
+) -> list[str]:
+    """What differs between two wheels apart from the manifest and the version.
+
+    An empty list means the new release installs the same code, entry points,
+    licences and dependencies as the pinned one. Anything else is named, so
+    the pull request can say what the owner has to read.
+    """
+    old = _wheel_members(old_wheel, old_version)
+    new = _wheel_members(new_wheel, version)
+    differences = [f"added {name}" for name in sorted(new.keys() - old.keys())]
+    differences += [f"removed {name}" for name in sorted(old.keys() - new.keys())]
+    for name in sorted(old.keys() & new.keys()):
+        if name in {MANIFEST_IN_WHEEL, "dist-info/RECORD"}:
+            continue  # the reviewed manifest, and the hash list that follows it
+        if name == "dist-info/METADATA":
+            if _metadata_headers(old[name]) != _metadata_headers(new[name]):
+                differences.append("changed package metadata or dependencies")
+        elif name == "dist-info/WHEEL":
+            if _wheel_tags(old[name]) != _wheel_tags(new[name]):
+                differences.append("changed wheel tags")
+        elif old[name] != new[name]:
+            differences.append(f"changed {name}")
+    return differences
 
 
 def _pinned(name: str, text: str) -> str:
@@ -264,16 +389,60 @@ def fetch_release(tag: str) -> tuple[dict[str, Any], dict[str, Any]]:
         "sdist_sha256": hashlib.sha256(sdist).hexdigest(),
         "sdist_size": len(sdist),
         "manifest_bytes": manifest_bytes,
+        "wheel_bytes": wheel,
+        "sdist_bytes": sdist,
     }
     return release, json.loads(manifest_bytes)
 
 
-def bump(tag: str) -> list[str]:
+def fetch_pinned_wheel(pins_text: str) -> bytes:
+    """The wheel ainvest installs today, checked against its own pin."""
+    tag = _pinned("PINNED_RELEASE_TAG", pins_text)
+    name = _pinned("PINNED_WHEEL_FILENAME", pins_text)
+    wheel = _get(f"https://github.com/{REPO}/releases/download/{tag}/{name}")
+    if hashlib.sha256(wheel).hexdigest() != _pinned("PINNED_WHEEL_SHA256", pins_text):
+        raise FollowError(f"the published {name} no longer matches its pinned sha256")
+    return wheel
+
+
+def verify_release(release: dict[str, Any], run: Runner = _run_quietly) -> None:
+    for kind in ("wheel", "sdist"):
+        verify_attestation(
+            release[kind], release[f"{kind}_bytes"], release["tag"], release["commit"], run
+        )
+
+
+def check_pinned() -> str:
+    """Re-verify the release ainvest pins today; proves the check itself works."""
+    pins_text = PINS.read_text(encoding="utf-8")
+    tag = _pinned("PINNED_RELEASE_TAG", pins_text)
+    release, _ = fetch_release(tag)
+    for key, pin in (
+        ("commit", "PINNED_SOURCE_COMMIT"),
+        ("wheel_sha256", "PINNED_WHEEL_SHA256"),
+        ("sdist_sha256", "PINNED_SDIST_SHA256"),
+    ):
+        if release[key] != _pinned(pin, pins_text):
+            raise FollowError(f"the published {tag} no longer matches {pin}")
+    verify_release(release)
+    return f"{tag}: wheel and sdist match their pins and carry provenance from {RELEASE_WORKFLOW}"
+
+
+def bump(tag: str) -> tuple[list[str], list[str]]:
+    """Move every pin; return the summary and what differs besides the manifest."""
     pins_text = PINS.read_text(encoding="utf-8")
     old_tag = _pinned("PINNED_RELEASE_TAG", pins_text)
     if _version_key(tag) <= _version_key(old_tag):
         raise FollowError(f"{tag} is not newer than the pinned {old_tag}")
     release, manifest = fetch_release(tag)
+    verify_release(release)
+    differences = code_differences(
+        fetch_pinned_wheel(pins_text),
+        _pinned("PINNED_PACKAGE_VERSION", pins_text),
+        release["wheel_bytes"],
+        release["version"],
+    )
+    old_commit = _pinned("PINNED_SOURCE_COMMIT", pins_text)
     old_digest = _pinned_paren("EXPECTED_MANIFEST_DIGEST", pins_text)
     old_manifest_version = _pinned("PINNED_MANIFEST_VERSION", pins_text)
     old_sets = partition(json.loads(FIXTURE.read_text(encoding="utf-8")))
@@ -319,20 +488,29 @@ def bump(tag: str) -> list[str]:
         f"digest {old_digest} -> {manifest['full_manifest_digest']}",
         f"wheel sha256 {release['wheel_sha256']} ({release['wheel_size']} bytes)",
         f"sdist sha256 {release['sdist_sha256']} ({release['sdist_size']} bytes)",
+        f"provenance: wheel and sdist attested by {RELEASE_WORKFLOW} at {tag}",
         "capability set changes:" if changes else "capability sets unchanged",
         *changes,
     ]
+    if differences:
+        lines += [
+            "installed code differs from the pinned wheel; the owner has to review "
+            f"https://github.com/{REPO}/compare/{old_commit}...{release['commit']} :",
+            *(f"  - {difference}" for difference in differences),
+        ]
+    else:
+        lines.append(f"installed code: identical to {old_tag} apart from the manifest")
     today = datetime.now(UTC).date().isoformat()
     with STATUS.open("a", encoding="utf-8") as status:
         status.write(
             f"\n## Execution envelope: rh-mcp {tag} pin follow ({today})\n\n"
             "- **Status/owner:** automated — `.github/workflows/follow-rh-mcp.yml`\n"
-            "- **Authority:** the reviewed, tagged `rh-mcp` release; values recomputed from "
-            "its public artifacts by `scripts/follow_rh_mcp.py`. ainvest's read "
-            "projection is unchanged.\n"
+            "- **Authority:** the reviewed, tagged `rh-mcp` release, with build provenance "
+            "verified; values recomputed from its public artifacts by "
+            "`scripts/follow_rh_mcp.py`. ainvest's read projection is unchanged.\n"
             + "".join(f"- {line}\n" if not line.startswith("  ") else f"{line}\n" for line in lines)
         )
-    return lines
+    return lines, differences
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -342,17 +520,34 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("pinned", help="print the pinned rh-mcp release tag")
     step = sub.add_parser("bump", help="move every pin to a newer release")
     step.add_argument("--tag", required=True)
+    step.add_argument(
+        "--github-output", type=Path, help="where to record whether the follow may auto-merge"
+    )
+    sub.add_parser("check-pinned", help="re-verify the pinned release's files and provenance")
     args = parser.parse_args(argv)
     try:
         if args.command == "latest":
             print(latest_tag())
         elif args.command == "pinned":
             print(_pinned("PINNED_RELEASE_TAG", PINS.read_text(encoding="utf-8")))
+        elif args.command == "check-pinned":
+            print(check_pinned())
         else:
             if TAG.fullmatch(args.tag) is None:
                 raise FollowError("tag must look like v1.2.3")
-            print("\n".join(bump(args.tag)))
-    except (FollowError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as exc:
+            lines, differences = bump(args.tag)
+            print("\n".join(lines))
+            if args.github_output is not None:
+                with args.github_output.open("a", encoding="utf-8") as output:
+                    output.write(f"auto_merge={'false' if differences else 'true'}\n")
+    except (
+        FollowError,
+        OSError,
+        KeyError,
+        ValueError,
+        zipfile.BadZipFile,
+        subprocess.CalledProcessError,
+    ) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 1
     return 0

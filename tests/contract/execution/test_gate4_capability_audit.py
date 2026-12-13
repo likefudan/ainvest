@@ -1,7 +1,7 @@
 """P06-T3 Gate 4 capability audit: no trading or mutation path is reachable.
 
 Every capability the pinned manifest lists outside ainvest's read projection,
-including all 10 denied trading capabilities, every other denied capability
+including all 23 denied mutating capabilities, every other denied capability
 and all 11 approved non-trading mutations, must be unreachable from the
 Gate 4 deployment: no named adapter method, refused by the private read path,
 and never invoked by the Gate 4 rehearsal or the Paper promotion path.
@@ -37,9 +37,12 @@ UNREACHABLE = pins.DENIED_TRADING_CAPABILITIES | DENIED_OTHER | pins.APPROVED_NO
 
 @pytest.mark.contract
 def test_audit_classes_have_the_reviewed_sizes() -> None:
-    assert len(pins.DENIED_TRADING_CAPABILITIES) == 10
+    # "Trading" here is every denied tool that mutates: since manifest
+    # 2026.12.13 it also holds nine Legend chart writes beside the 14 order,
+    # exercise and trade-approval tools. All of them stay unreachable.
+    assert len(pins.DENIED_TRADING_CAPABILITIES) == 23
     assert len(pins.APPROVED_NON_TRADING_MUTATIONS) == 11
-    assert len(DENIED_OTHER) == 20
+    assert len(DENIED_OTHER) == 35
     assert len(PROJECTION) == 11
     assert PROJECTION <= pins.MANIFEST_READ_CAPABILITIES
     assert PROJECTION.isdisjoint(UNREACHABLE)
