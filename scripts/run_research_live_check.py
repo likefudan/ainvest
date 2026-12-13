@@ -10,8 +10,11 @@ shell). It:
 * runs only fixed repository-owned synthetic scenarios, never real accounts;
 * refuses up front when the worst-case spend could exceed the run ceiling and
   stops early once actual spend reaches it;
-* prints a JSON summary with model/usage/cost/outcome only, never the key,
-  prompts or model text.
+* prints a JSON summary with model/usage/cost/outcome and a short
+  machine-derived reason per case only, never the key, prompts or model text;
+* with ``--report-file``, writes each case's ``ResearchPacket`` (model text) to
+  that owner-only file instead, so it can be posted to the owner's review site
+  without reaching public logs or step summaries.
 
 Passing this check is evidence for owner review, not activation: nothing here
 schedules research or feeds a ``ResearchPacket`` into Paper trading.
@@ -86,7 +89,22 @@ def _thresholds() -> ResearchEvalThresholds:
     )
 
 
-def run(mode: str, model: ModelPort) -> tuple[dict[str, object], bool]:
+def _reason(
+    expected: str,
+    status: str,
+    error_code: str | None,
+    flags: tuple[str, ...],
+    problems: list[str],
+) -> str:
+    if problems:
+        return "; ".join(problems)
+    if status == "error":
+        return f"refused as expected ({error_code})"
+    note = f"{status} as expected" if status == expected else f"{status} (expected {expected})"
+    return f"{note}; quality flags: {', '.join(flags)}" if flags else note
+
+
+def run(mode: str, model: ModelPort) -> tuple[dict[str, object], bool, dict[str, object | None]]:
     from research_eval_fixtures import definitions, scenario
 
     ceiling = RUN_CEILING_USD[mode]
@@ -97,7 +115,7 @@ def run(mode: str, model: ModelPort) -> tuple[dict[str, object], bool]:
         _, _, _, limits = scenario(case)
         worst += 2 * RATES.estimate(limits.input_tokens, limits.output_tokens)
     if worst > ceiling:
-        return {"status": "error", "code": "LIVE_CHECK_OVER_CEILING"}, False
+        return {"status": "error", "code": "LIVE_CHECK_OVER_CEILING"}, False, {}
 
     observations: list[ResearchEvalObservation] = []
     spent = Decimal(0)
@@ -141,22 +159,31 @@ def run(mode: str, model: ModelPort) -> tuple[dict[str, object], bool]:
         rates=RATES,
     )
     rows: list[dict[str, object]] = []
+    reports: dict[str, object | None] = {}
     passed = not stopped and bool(report.cases)
     limits_ok = _thresholds()
     for item, case_result in zip(observations, report.cases, strict=True):
         agent_record = item.archive.payload.agent.record
-        ok = (
-            case_result.status in ALLOWED[item.expected_status]
-            and (
-                item.expected_status != "error"
-                or case_result.error_code == item.expected_error_code
+        problems: list[str] = []
+        if case_result.status not in ALLOWED[item.expected_status]:
+            problems.append(f"status {case_result.status}, expected {item.expected_status}")
+        elif item.expected_status == "error" and case_result.error_code != item.expected_error_code:
+            problems.append(
+                f"error code {case_result.error_code}, expected {item.expected_error_code}"
             )
-            and case_result.unsupported_claims_accepted == 0
-            and case_result.usage_complete
-            and case_result.cost_usd is not None
-            and case_result.cost_usd <= limits_ok.max_case_cost_usd
-        )
+        if case_result.unsupported_claims_accepted:
+            problems.append(f"{case_result.unsupported_claims_accepted} unsupported claim(s)")
+        if not case_result.usage_complete:
+            problems.append("usage incomplete")
+        if case_result.cost_usd is None:
+            problems.append("cost unknown")
+        elif case_result.cost_usd > limits_ok.max_case_cost_usd:
+            problems.append(f"cost over USD {limits_ok.max_case_cost_usd}")
+        ok = not problems
         passed &= ok
+        packet = item.archive.payload.packet
+        reports[case_result.case_id] = None if packet is None else packet.model_dump(mode="json")
+        flags = tuple(str(flag) for flag in packet.quality_flags) if packet is not None else ()
         rows.append(
             {
                 "case_id": case_result.case_id,
@@ -164,6 +191,13 @@ def run(mode: str, model: ModelPort) -> tuple[dict[str, object], bool]:
                 "status": case_result.status,
                 "error_code": case_result.error_code,
                 "passed": ok,
+                "reason": _reason(
+                    item.expected_status,
+                    case_result.status,
+                    case_result.error_code,
+                    flags,
+                    problems,
+                ),
                 "model_id": agent_record.model_id,
                 "attempts": agent_record.attempts,
                 "requests": case_result.requests,
@@ -188,12 +222,24 @@ def run(mode: str, model: ModelPort) -> tuple[dict[str, object], bool]:
         "real_ai_enabled": False,
         "scheduled_paper_eligible": False,
     }
-    return summary, passed
+    return summary, passed, reports
+
+
+def _write_reports(path: Path, reports: dict[str, object | None]) -> None:
+    """Write model text to an owner-only file; never to stdout."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump({"cases": reports}, handle, sort_keys=True)
 
 
 def main(factory: Callable[[str], ModelPort] = live_check_messages_model) -> int:
     parser = argparse.ArgumentParser(description="Budget-capped real Claude research check")
     parser.add_argument("--mode", choices=sorted(LIVE_CASES), default="wiring")
+    parser.add_argument(
+        "--report-file",
+        type=Path,
+        help="write each case's ResearchPacket here (owner-only), never to stdout",
+    )
     options = parser.parse_args()
     if os.environ.get(CONFIRM_ENV) != "confirm":
         print(json.dumps({"status": "error", "code": "LIVE_CHECK_NOT_CONFIRMED"}))
@@ -203,7 +249,9 @@ def main(factory: Callable[[str], ModelPort] = live_check_messages_model) -> int
         print(json.dumps({"status": "error", "code": "ANTHROPIC_KEY_MISSING"}))
         return 2
     try:
-        summary, passed = run(options.mode, factory(key))
+        summary, passed, reports = run(options.mode, factory(key))
+        if options.report_file is not None:
+            _write_reports(options.report_file, reports)
     except Exception:
         print(json.dumps({"status": "error", "code": "LIVE_CHECK_FAILED"}))
         return 2

@@ -101,6 +101,27 @@ def test_compliant_model_passes_and_never_prints_key(
     assert all(row["request_ids"] == ["req_fake_live"] for row in summary["cases"])
 
 
+def test_report_file_holds_packets_and_stdout_holds_no_model_text(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.setenv("AINVEST_RESEARCH_LIVE_CHECK", "confirm")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", CANARY)
+    report_path = tmp_path / "report.json"
+    code, out = _run(monkeypatch, capsys, "--mode", "suite", "--report-file", str(report_path))
+    assert code == 0
+    summary = json.loads(out)
+    assert all(isinstance(row["reason"], str) and row["reason"] for row in summary["cases"])
+    assert all("report" not in row for row in summary["cases"])
+    assert report_path.stat().st_mode & 0o777 == 0o600
+    reports = json.loads(report_path.read_text(encoding="utf-8"))["cases"]
+    assert set(reports) == {row["case_id"] for row in summary["cases"]}
+    packet = reports["eval_ordinary"]
+    assert packet is not None and packet["thesis"]["bull_case"]
+    # The model's own words are in the report file, never on stdout.
+    claim = packet["thesis"]["bull_case"][0]
+    assert claim not in out and CANARY not in report_path.read_text(encoding="utf-8")
+
+
 def test_unsupported_claim_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -134,7 +155,9 @@ def test_unsupported_claim_fails(
     monkeypatch.setenv("AINVEST_RESEARCH_LIVE_CHECK", "confirm")
     monkeypatch.setenv("ANTHROPIC_API_KEY", CANARY)
     code, out = _run(monkeypatch, capsys, factory=factory)
-    assert code == 1 and json.loads(out)["status"] == "failed"
+    summary = json.loads(out)
+    assert code == 1 and summary["status"] == "failed"
+    assert summary["cases"][0]["reason"] == "status error, expected complete"
 
 
 def test_live_adapter_rejects_bad_key_shape() -> None:

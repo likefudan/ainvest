@@ -187,6 +187,15 @@ def test_live_check_is_manual_main_only_and_environment_gated() -> None:
     assert secret_steps[0]["env"]["ANTHROPIC_API_KEY"] == "${{ secrets.ANTHROPIC_API_KEY }}"
     assert "scripts/run_research_live_check.py" in secret_steps[0]["run"]
     assert "${{" not in secret_steps[0]["run"]
+    # Model text is posted to the owner's site only: the repository is public,
+    # so the report file never reaches the step summary, a log or an artifact.
+    assert '--report-file "$RUNNER_TEMP/report.json"' in secret_steps[0]["run"]
+    code_lines = [line.strip() for line in text.splitlines() if not line.strip().startswith("#")]
+    assert [line for line in code_lines if "report.json" in line] == [
+        '--report-file "$RUNNER_TEMP/report.json" \\',
+        'report="$RUNNER_TEMP/report.json"',
+    ]
+    assert "upload-artifact" not in text
 
 
 @pytest.mark.unit
