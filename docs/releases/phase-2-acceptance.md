@@ -143,7 +143,10 @@ issued_at}`; the job fetches that approval with its OIDC identity and
 `scripts/research_run_approval.py` verifies it against
 `.github/reviewer-passkeys.json` (origin, RP ID, user verification, same id and
 mode, at most 15 minutes old) before the key-bearing step. The result JSON is
-posted back to the site. It then calls `scripts/run_research_live_check.py`. The script refuses
+posted back to the site. It then calls `scripts/run_research_live_check.py`.
+Once the site path is verified end to end, the owner may remove GitHub
+"Required reviewers" from the `research-ai` environment: the passkey is then
+the approval, and keeping `main`-only deployment branches still applies. The script refuses
 without `AINVEST_RESEARCH_LIVE_CHECK=confirm`, removes the key from the process
 environment before use, refuses up front if worst-case spend exceeds the mode
 ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON
