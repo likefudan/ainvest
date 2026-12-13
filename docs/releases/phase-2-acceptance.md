@@ -155,8 +155,12 @@ code-owner review, so a PR touching those paths cannot auto-merge; only the
 owner, as repository admin, can merge it by bypass. The script refuses
 without `AINVEST_RESEARCH_LIVE_CHECK=confirm`, removes the key from the process
 environment before use, refuses up front if worst-case spend exceeds the mode
-ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON
-(also written to the run summary). Operators may run the same script locally.
+ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON with a short
+machine-derived reason per case (also written to the run summary). Each case's
+`ResearchPacket` (the model's text) goes to a separate owner-only file that is
+added to the result posted to the site over OIDC and then deleted: the
+repository is public, so model text never reaches logs, step summaries or
+artifacts. Operators may run the same script locally.
 
 1. **Wiring check (1 run, ≤ USD 0.50):** one bounded run on the synthetic
    `eval_ordinary` scenario that records model ID, request IDs, usage, cost and

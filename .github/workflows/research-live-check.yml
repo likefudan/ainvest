@@ -98,7 +98,10 @@ jobs:
           MODE: ${{ inputs.mode }}
         run: |
           set -o pipefail
+          # Model text goes only to report.json, which is posted to the site
+          # over OIDC: this repository's logs and step summaries are public.
           uv run --locked python scripts/run_research_live_check.py --mode "$MODE" \
+            --report-file "$RUNNER_TEMP/report.json" \
             | tee "$RUNNER_TEMP/live-check.json"
           {
             echo '### Claude research live check'
@@ -116,9 +119,15 @@ jobs:
         run: |
           summary="$RUNNER_TEMP/live-check.json"
           [[ -s "$summary" ]] || echo '{"status":"error","code":"NO_SUMMARY"}' > "$summary"
-          jq -c --arg run_url "$RUN_URL" --arg outcome "$OUTCOME" \
-            '{format:"ainvest-research-result/1", run_url:$run_url, outcome:$outcome, summary:.}' \
+          report="$RUNNER_TEMP/report.json"
+          [[ -s "$report" ]] || echo '{"cases":{}}' > "$report"
+          jq -c --arg run_url "$RUN_URL" --arg outcome "$OUTCOME" --slurpfile report "$report" \
+            '{format:"ainvest-research-result/1", run_url:$run_url, outcome:$outcome,
+              summary:(if (.cases | type) == "array"
+                then .cases |= map(. + {report: ($report[0].cases[.case_id] // null)})
+                else . end)}' \
             "$summary" > "$RUNNER_TEMP/result.json"
+          rm -f "$report"
           token=$(curl --fail --silent --show-error --max-time 30 \
             -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$SITE_ORIGIN" '$a|@uri')" | jq -r .value)
