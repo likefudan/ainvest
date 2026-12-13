@@ -151,7 +151,7 @@ def test_reviewed_listing_verifies_and_reports_the_unchanged_public_projection()
     assert verification.denied_sec_capabilities == DENIED_SEC_CAPABILITIES
     assert len(verification.manifest_read_capabilities) == 35
     assert len(verification.approved_non_trading_mutations) == 11
-    assert len(verification.denied_trading_capabilities) == 10
+    assert len(verification.denied_trading_capabilities) == 23
     assert len(verification.denied_sec_capabilities) == 4
 
 

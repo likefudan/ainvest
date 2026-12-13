@@ -1,0 +1,4 @@
+# Known false positives, by gitleaks fingerprint (commit:file:rule:line).
+# Prose in an old commit ("...licts, incompatible APIs, <word> strategies...")
+# that generic-api-key matches when a full-history scan runs.
+0cc3ff895542986e677f8913bbc134dae8aea602:IMPLEMENTATION_TODO.md:generic-api-key:481
