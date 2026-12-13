@@ -146,7 +146,13 @@ mode, at most 15 minutes old) before the key-bearing step. The result JSON is
 posted back to the site. It then calls `scripts/run_research_live_check.py`.
 Once the site path is verified end to end, the owner may remove GitHub
 "Required reviewers" from the `research-ai` environment: the passkey is then
-the approval, and keeping `main`-only deployment branches still applies. The script refuses
+the approval, and keeping `main`-only deployment branches still applies.
+What keeps the site the only way to start a run is then `main` itself:
+`CODEOWNERS` names the owner for `/.github/` (workflows and
+`reviewer-passkeys.json`), `scripts/research_run_approval.py` and
+`scripts/run_research_live_check.py`, and the `Protect main` ruleset requires
+code-owner review, so a PR touching those paths cannot auto-merge; only the
+owner, as repository admin, can merge it by bypass. The script refuses
 without `AINVEST_RESEARCH_LIVE_CHECK=confirm`, removes the key from the process
 environment before use, refuses up front if worst-case spend exceeds the mode
 ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON

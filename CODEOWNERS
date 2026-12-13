@@ -7,3 +7,8 @@
 /config/ @likefudan
 /.github/ @likefudan
 /CODEOWNERS @likefudan
+# Who may start a research run with the Anthropic key: the passkey verifier
+# and the runner it gates. Workflows and the reviewer passkey list are under
+# /.github/ above.
+/scripts/research_run_approval.py @likefudan
+/scripts/run_research_live_check.py @likefudan
