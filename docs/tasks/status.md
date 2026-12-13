@@ -5893,3 +5893,22 @@ Coordination note (closed): D4a → D4b ran serially (two PRs). D4 was
 - **Resulting commit/PR:** squash
   `5f75db668f7cc0708404a609bdcba7bab385fb4e`;
   [PR #21](https://github.com/likefudan/ainvest/pull/21)
+
+## Execution envelope: rh-mcp v0.5.0 pin follow (2026-12-13)
+
+- **Status/owner:** automated — `.github/workflows/follow-rh-mcp.yml`
+- **Authority:** the reviewed, tagged `rh-mcp` release, with build provenance verified; values recomputed from its public artifacts by `scripts/follow_rh_mcp.py`. ainvest's read projection is unchanged.
+- rh-mcp v0.4.4 -> v0.5.0 (commit 8007a1df5478f3106546f5ff7c67cd89dc3b519f)
+- manifest 2026.09.30 -> 2026.12.13
+- digest sha256:b73100b38148174065064f6eced9040833900162de344a6d0eaa4c3bbbfff68d -> sha256:0a3391bd8140a6b33a595488a57bca017a5c5a5aea26d53f0aa17a249bb0bbd4
+- wheel sha256 cb4319497d1293832c7a66f3ab0079a995b3ba944afac6bdd64994cfdc45779a (353364 bytes)
+- sdist sha256 1f5ac5e793f1ff7ffab9ac81aff8e65fe08afd0ae8e993c6b5c6d63c9c00d4c1 (706320 bytes)
+- provenance: wheel and sdist attested by likefudan/rh-mcp/.github/workflows/release.yml at v0.5.0
+- capability set changes:
+  - `DENIED_TRADING_CAPABILITIES`: +['add_legend_drawing', 'add_legend_indicator', 'cancel_advanced_order', 'create_legend_custom_indicator', 'decline_trade_approval', 'delete_legend_drawing', 'place_advanced_order', 'remove_legend_indicator', 'review_advanced_order', 'set_legend_chart_settings', 'update_legend_custom_indicator', 'update_legend_drawing', 'update_legend_indicator'] -[]
+  - `DENIED_NON_MUTATING_CAPABILITIES`: +['get_advanced_orders', 'get_bank_accounts', 'get_banking_transactions', 'get_credit_card_account', 'get_credit_transactions', 'get_legend_chart_values', 'get_legend_charts', 'get_legend_custom_indicators', 'get_legend_drawings', 'get_legend_indicator_catalog', 'get_legend_indicators', 'get_legend_layouts', 'get_legend_script_reference', 'get_trade_approval_setting', 'get_trade_approvals'] -[]
+- installed code differs from the pinned wheel; the owner has to review https://github.com/likefudan/rh-mcp/compare/e5fdac4e71da916d86b50c1d50efc66096a46242...8007a1df5478f3106546f5ff7c67cd89dc3b519f :
+  - added rh_mcp/trading_floor.py
+  - changed package metadata or dependencies
+  - changed rh_mcp/manifest.py
+  - changed rh_mcp/transport.py

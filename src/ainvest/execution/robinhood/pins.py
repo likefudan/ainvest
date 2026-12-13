@@ -36,22 +36,22 @@ from typing import Final
 RH_MCP_DISTRIBUTION: Final = "rh-mcp"
 
 #: Annotated tag of the reviewed release. Never a branch or a mutable tag.
-PINNED_RELEASE_TAG: Final = "v0.4.4"
+PINNED_RELEASE_TAG: Final = "v0.5.0"
 
 #: ``Version:`` recorded in the wheel's ``METADATA``.
-PINNED_PACKAGE_VERSION: Final = "0.4.4"
+PINNED_PACKAGE_VERSION: Final = "0.5.0"
 
 #: Source provenance only. A source commit is evidence, never the consumable
 #: dependency — the consumable dependency is the release artifact below.
-PINNED_SOURCE_COMMIT: Final = "e5fdac4e71da916d86b50c1d50efc66096a46242"
+PINNED_SOURCE_COMMIT: Final = "8007a1df5478f3106546f5ff7c67cd89dc3b519f"
 
-PINNED_WHEEL_FILENAME: Final = "rh_mcp-0.4.4-py3-none-any.whl"
-PINNED_WHEEL_SHA256: Final = "357851cefd2d181cf45ddcfd07b8b0b166c62c110f0df6647bf2ae09a5680c13"
-PINNED_WHEEL_SIZE_BYTES: Final = 267_148
+PINNED_WHEEL_FILENAME: Final = "rh_mcp-0.5.0-py3-none-any.whl"
+PINNED_WHEEL_SHA256: Final = "cb4319497d1293832c7a66f3ab0079a995b3ba944afac6bdd64994cfdc45779a"
+PINNED_WHEEL_SIZE_BYTES: Final = 353_364
 
-PINNED_SDIST_FILENAME: Final = "rh_mcp-0.4.4.tar.gz"
-PINNED_SDIST_SHA256: Final = "b14dce333c3737d1007cc0877a6967f19f7f9ec16fc8f5b2586f23627c4239a7"
-PINNED_SDIST_SIZE_BYTES: Final = 572_873
+PINNED_SDIST_FILENAME: Final = "rh_mcp-0.5.0.tar.gz"
+PINNED_SDIST_SHA256: Final = "1f5ac5e793f1ff7ffab9ac81aff8e65fe08afd0ae8e993c6b5c6d63c9c00d4c1"
+PINNED_SDIST_SIZE_BYTES: Final = 706_320
 
 # ---------------------------------------------------------------------------
 # Reviewed capability manifest (verified at readiness) and result envelope
@@ -61,14 +61,14 @@ PINNED_MANIFEST_FORMAT_VERSION: Final = "1.2"
 PINNED_CANONICALIZATION_VERSION: Final = "rh-canon-1"
 PINNED_DIGEST_ALGORITHM: Final = "sha256"
 
-PINNED_MANIFEST_VERSION: Final = "2026.09.30"
+PINNED_MANIFEST_VERSION: Final = "2026.12.13"
 SUPPORTED_MANIFEST_VERSIONS: Final[frozenset[str]] = frozenset({PINNED_MANIFEST_VERSION})
 
 EXPECTED_MANIFEST_DIGEST: Final = (
-    "sha256:b73100b38148174065064f6eced9040833900162de344a6d0eaa4c3bbbfff68d"
+    "sha256:0a3391bd8140a6b33a595488a57bca017a5c5a5aea26d53f0aa17a249bb0bbd4"
 )
 PINNED_PROVIDER_SURFACE_DIGEST: Final = (
-    "sha256:d28615cb6b6889a747d1501bd7ed44af068e05cbd624a7a2a999c7c369704aa3"
+    "sha256:af74fcef44d07562bb58c9b782824041360217af3e0ba7dc44691bbf331cdf3a"
 )
 
 #: The digest `rh-mcp`'s changelog prints beside manifest ``2026.08.03.1``.
@@ -179,16 +179,29 @@ APPROVED_NON_TRADING_MUTATIONS: Final[frozenset[str]] = frozenset(
 #: The 10 ``denied`` trading capabilities. Every one is ``mutates=true``.
 DENIED_TRADING_CAPABILITIES: Final[frozenset[str]] = frozenset(
     {
+        "add_legend_drawing",
+        "add_legend_indicator",
+        "cancel_advanced_order",
         "cancel_crypto_order",
         "cancel_equity_order",
         "cancel_option_exercise",
         "cancel_option_order",
+        "create_legend_custom_indicator",
+        "decline_trade_approval",
+        "delete_legend_drawing",
         "exercise_option",
+        "place_advanced_order",
         "place_crypto_order",
         "place_equity_order",
         "place_option_order",
+        "remove_legend_indicator",
+        "review_advanced_order",
         "review_equity_order",
         "review_option_order",
+        "set_legend_chart_settings",
+        "update_legend_custom_indicator",
+        "update_legend_drawing",
+        "update_legend_indicator",
     }
 )
 
@@ -221,16 +234,31 @@ DENIED_SEC_CAPABILITIES: Final[frozenset[str]] = frozenset(
 #: adapter method and does not widen :class:`ReadCapability`.
 DENIED_NON_MUTATING_CAPABILITIES: Final[frozenset[str]] = frozenset(
     {
+        "get_advanced_orders",
         "get_alert_log",
         "get_alerts",
+        "get_bank_accounts",
+        "get_banking_transactions",
+        "get_credit_card_account",
+        "get_credit_transactions",
         "get_crypto_account_onboarding_info",
         "get_crypto_orders",
         "get_crypto_positions",
         "get_crypto_quotes",
         "get_currency_pairs",
         "get_equity_analyst_ratings",
+        "get_legend_chart_values",
+        "get_legend_charts",
+        "get_legend_custom_indicators",
+        "get_legend_drawings",
+        "get_legend_indicator_catalog",
+        "get_legend_indicators",
+        "get_legend_layouts",
+        "get_legend_script_reference",
         "get_politician_trades",
         "get_scanner_datapoints",
+        "get_trade_approval_setting",
+        "get_trade_approvals",
         "preview_crypto_order",
         "preview_scan",
     }
@@ -238,11 +266,11 @@ DENIED_NON_MUTATING_CAPABILITIES: Final[frozenset[str]] = frozenset(
 
 EXPECTED_READ_CAPABILITY_COUNT: Final = 35
 EXPECTED_APPROVED_MUTATION_COUNT: Final = 11
-EXPECTED_DENIED_CAPABILITY_COUNT: Final = 10
+EXPECTED_DENIED_CAPABILITY_COUNT: Final = 23
 EXPECTED_DENIED_ALERT_MUTATION_COUNT: Final = 4
 EXPECTED_DENIED_SEC_CAPABILITY_COUNT: Final = 4
-EXPECTED_DENIED_NON_MUTATING_CAPABILITY_COUNT: Final = 12
-EXPECTED_MANIFEST_ENTRY_COUNT: Final = 76
+EXPECTED_DENIED_NON_MUTATING_CAPABILITY_COUNT: Final = 27
+EXPECTED_MANIFEST_ENTRY_COUNT: Final = 104
 
 
 class ReadCapability(StrEnum):
