@@ -169,7 +169,14 @@ def test_live_check_is_manual_main_only_and_environment_gated() -> None:
     # PyYAML parses the bare `on` key as boolean True.
     assert set(config[True]) == {"workflow_dispatch"}
     assert config["permissions"] == {"contents": "read"}
+    assert config[True]["workflow_dispatch"]["inputs"]["request_id"]["required"] is True
     job = config["jobs"]["live-check"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    names = [step.get("name") for step in job["steps"]]
+    # The passkey approval is verified before the key-bearing step can run.
+    assert names.index("Verify the owner's passkey approval") < names.index(
+        "Run budget-capped Claude research check"
+    )
     assert job["environment"] == "research-ai"
     assert job["if"] == "github.ref == 'refs/heads/main'"
     assert job["timeout-minutes"] <= 20

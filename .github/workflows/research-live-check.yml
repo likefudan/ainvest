@@ -1,13 +1,23 @@
 name: Research live check (Claude)
+run-name: Research live check ${{ inputs.mode }} ${{ inputs.request_id }}
 
-# Manually triggered, owner-approved, budget-capped real-model check for DEC-009
-# / Gate 2. It is never run by push or pull_request. The Anthropic key lives
-# only in the `research-ai` environment secret, which GitHub releases solely to
-# jobs on `main` after a required reviewer approves the run.
+# Budget-capped real-model check for DEC-009 / Gate 2. It never runs on push or
+# pull_request. Every run must carry the owner's passkey approval: the owner
+# starts it on the review site (trading.llmat.dev), signs it with a passkey, and
+# the site dispatches this workflow with the request id. The site is not
+# trusted: the approval is fetched with this job's OIDC identity and verified
+# against `.github/reviewer-passkeys.json` BEFORE the step that receives the
+# Anthropic key. The key is a `research-ai` environment secret, released only
+# to jobs on `main`. The JSON summary (no key, prompts or model text) is posted
+# back to the site and written to the run summary.
 
 on:
   workflow_dispatch:
     inputs:
+      request_id:
+        description: 16-hex research request id from the review site
+        required: true
+        type: string
       mode:
         description: "wiring = 1 case (<= USD 0.50); suite = 7 cases (<= USD 5)"
         type: choice
@@ -23,6 +33,7 @@ concurrency:
 
 env:
   LIVE_TRADING_ENABLED: "false"
+  SITE_ORIGIN: https://trading.llmat.dev
 
 jobs:
   live-check:
@@ -31,11 +42,43 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: research-ai
+    permissions:
+      contents: read
+      id-token: write  # proves to the review site which workflow is asking
     steps:
+      - name: Refuse malformed inputs
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$REQUEST_ID" =~ ^[0-9a-f]{16}$ ]] || { echo "bad request id"; exit 1; }
+          [[ "$MODE" == wiring || "$MODE" == suite ]] || { echo "bad mode"; exit 1; }
+
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Fetch the signed research request
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          token=$(curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$SITE_ORIGIN" '$a|@uri')" | jq -r .value)
+          echo "::add-mask::$token"
+          curl --fail --silent --show-error --proto '=https' --max-time 30 \
+            -H "Authorization: Bearer $token" \
+            -o "$RUNNER_TEMP/approval.json" \
+            "$SITE_ORIGIN/api/research-runs/$REQUEST_ID/approval"
+
+      - name: Verify the owner's passkey approval
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          python3 scripts/research_run_approval.py \
+            --approval "$RUNNER_TEMP/approval.json" --request-id "$REQUEST_ID" --mode "$MODE"
 
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -48,16 +91,39 @@ jobs:
         run: ./scripts/dev setup
 
       - name: Run budget-capped Claude research check
+        id: check
         env:
           AINVEST_RESEARCH_LIVE_CHECK: confirm
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           MODE: ${{ inputs.mode }}
         run: |
           set -o pipefail
-          uv run --locked python scripts/run_research_live_check.py --mode "$MODE" | tee live-check.json
+          uv run --locked python scripts/run_research_live_check.py --mode "$MODE" \
+            | tee "$RUNNER_TEMP/live-check.json"
           {
             echo '### Claude research live check'
             echo '```json'
-            cat live-check.json
+            cat "$RUNNER_TEMP/live-check.json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Post the result to the review site
+        if: ${{ always() && steps.check.outcome != 'skipped' }}
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          summary="$RUNNER_TEMP/live-check.json"
+          [[ -s "$summary" ]] || echo '{"status":"error","code":"NO_SUMMARY"}' > "$summary"
+          jq -c --arg run_url "$RUN_URL" --arg outcome "$OUTCOME" \
+            '{format:"ainvest-research-result/1", run_url:$run_url, outcome:$outcome, summary:.}' \
+            "$summary" > "$RUNNER_TEMP/result.json"
+          token=$(curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$SITE_ORIGIN" '$a|@uri')" | jq -r .value)
+          echo "::add-mask::$token"
+          curl --fail --silent --show-error --proto '=https' --max-time 30 \
+            -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+            --data-binary @"$RUNNER_TEMP/result.json" \
+            "$SITE_ORIGIN/api/research-runs/$REQUEST_ID/result"

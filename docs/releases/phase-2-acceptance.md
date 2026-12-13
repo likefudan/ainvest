@@ -134,11 +134,19 @@ The following are not made complete by this offline record:
 Once the key reference exists, real-model qualification runs in this order, and
 each step must pass before the next. Nothing here enables scheduled research.
 
-Both steps 1 and 2 run through the manually triggered
-`.github/workflows/research-live-check.yml` (`mode=wiring` / `mode=suite`). It
-runs only on `main`, only in the `research-ai` GitHub environment (required
-reviewer: owner; environment secret `ANTHROPIC_API_KEY`), never on push or pull
-request, and calls `scripts/run_research_live_check.py`. The script refuses
+Both steps 1 and 2 run through `.github/workflows/research-live-check.yml`
+(`mode=wiring` / `mode=suite`). It runs only on `main`, only in the
+`research-ai` GitHub environment (environment secret `ANTHROPIC_API_KEY`),
+never on push or pull request. Every run needs the owner's passkey: the owner
+starts it on trading.llmat.dev and signs `{kind, repo, request_id, mode,
+issued_at}`; the job fetches that approval with its OIDC identity and
+`scripts/research_run_approval.py` verifies it against
+`.github/reviewer-passkeys.json` (origin, RP ID, user verification, same id and
+mode, at most 15 minutes old) before the key-bearing step. The result JSON is
+posted back to the site. It then calls `scripts/run_research_live_check.py`.
+Once the site path is verified end to end, the owner may remove GitHub
+"Required reviewers" from the `research-ai` environment: the passkey is then
+the approval, and keeping `main`-only deployment branches still applies. The script refuses
 without `AINVEST_RESEARCH_LIVE_CHECK=confirm`, removes the key from the process
 environment before use, refuses up front if worst-case spend exceeds the mode
 ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON
@@ -166,6 +174,19 @@ ceiling, stops at the ceiling, and prints only model/usage/cost/outcome JSON
    admission and pause/notification wiring before any scheduled use.
 
 Total qualification spend is expected well under USD 10 of the USD 20 month.
+
+### Real-model results (2026-12-12/13, `claude-opus-5-5`, effort medium)
+
+| Run | Mode | Outcome | Cost (list price) | Notes |
+|---|---|---|---|---|
+| [48982678446](https://github.com/likefudan/ainvest/actions/runs/48982678446) | wiring | failed closed, `USAGE_LIMIT` | USD 0.196 | One read per request exhausted 4 requests; fixed in #214 (several reads per turn) |
+| [48984005039](https://github.com/likefudan/ainvest/actions/runs/48984005039) | wiring | failed closed, `PROHIBITED_NARRATIVE` | USD 0.141 | Prompt v2 + owner-relaxed word filter in #216 |
+| [48986892020](https://github.com/likefudan/ainvest/actions/runs/48986892020) | wiring | **passed** (`partial`) | USD 0.132 | 2 requests, 25,933 in / 1,407 out tokens |
+| [49043361936](https://github.com/likefudan/ainvest/actions/runs/49043361936) | suite | **passed 7/7** | USD 0.947 | Every case 2 requests, 11–15 s; stale quote refused with `REQUIRED_QUOTE_INVALID`; no refusal or `max_tokens` stop |
+
+Steps 1–3 of the plan are complete. Step 4 (owner release acceptance of this
+evidence, then durable monthly admission and pause/notification wiring) is
+still open; real AI stays off for scheduled research and Paper.
 
 The next required human input is the Anthropic API key, stored locally (never
 pasted anywhere) with its secret reference; the monthly budget has been supplied. Until then, the
