@@ -536,7 +536,9 @@ def test_design_phase4_distinguishes_manifest_from_callable_projection() -> None
         f"manifest 精确允许 {pins.EXPECTED_READ_CAPABILITY_COUNT} 个读取能力和 "
         f"{pins.EXPECTED_APPROVED_MUTATION_COUNT} 个非交易 mutation"
     ) in phase4
-    assert "ainvest 当前只能调用已有 10 个命名读取能力" in phase4
+    # Counted from the projection itself: the sentence said "10" for as long
+    # as this assertion pinned the literal, after `search` made it eleven.
+    assert f"ainvest 当前只能调用 {len(pins.ReadCapability)} 个命名读取能力" in phase4
     assert "永久拒绝 10 个交易能力" in phase4
     assert "调用精确批准的 34 个读取能力" not in design
 

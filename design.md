@@ -156,9 +156,9 @@ flowchart LR
 Robinhood Non-Trading Gateway 由独立的
 [`likefudan/rh-mcp`](https://github.com/likefudan/rh-mcp) 项目实现；它私有持有
 MCP SDK v2 传输与 OAuth 生命周期，并固定经过审查的完整 capability manifest
-和 schema digest。当前固定的 manifest 精确允许 36 个 `mutates=false` 读取能力和
-11 个 `mutates=true` 的 watchlist/saved-scan 非交易 mutation，并永久拒绝 8 个
-下单、撤单、行权和订单模拟能力。OAuth credential 本身具备交易能力，因此真正
+和 schema digest。当前固定的 manifest 精确允许 35 个 `mutates=false` 读取能力和
+11 个 `mutates=true` 的 watchlist/saved-scan 非交易 mutation，并拒绝其余 30 个
+能力，其中 10 个是下单、撤单、行权和订单模拟能力。OAuth credential 本身具备交易能力，因此真正
 的安全边界是经过审查和 digest 固定的 **no-trading manifest**，而不是 token scope
 或“只读”命名。ainvest 固定经过独立审查的 tagged SemVer release、不可变
 artifact 身份及其 provenance/digest，并在部署组合和启动时验证已安装的
@@ -170,6 +170,32 @@ artifact；readiness 验证 `manifest_version` 与完整 `manifest_digest`，每
 和契约测试，不能在运行时自动扩大权限。未知能力一律拒绝；11 个非交易 mutation
 只能通过明确命名的 ainvest 操作暴露，不得向 Research、Strategy、Paper、Telegram
 或模型传递通用 `invoke(capability, arguments)` 接口。
+
+**实际运行的自动化和信任根（2026-12 更新）。** 上面一段写的是原则，日常
+运行的是下面这条自动链路，文档以前没有写：
+
+- `rh-mcp` 的 manifest 变化来自两条路：每小时的 provider 刷新（owner 在
+  GitHub 上批准），以及 owner 在审查网站 `trading.llmat.dev` 上用 passkey
+  签名的权限变更。按 owner 2026-12-12 的决定，后者签名验证通过后自动合并、
+  自动发版，**没有独立审查这一步**。这与上一段“都需要重新通过独立审查”
+  不一致；是否把 passkey 签名的非交易权限变更正式列为例外，仍待 owner 决定。
+- `.github/workflows/follow-rh-mcp.yml` 每小时检查 `rh-mcp` 的新 release。
+  `scripts/follow_rh_mcp.py` 先验证 wheel 和 sdist 的 build provenance（必须
+  由 `rh-mcp` 的 `release.yml` 在该 tag 和 commit 上构建），再把新 wheel 与
+  当前固定的 wheel 逐文件比较。只有 manifest 和版本号变了，PR 才在 CI 通过后
+  自动合并；只要安装的代码、入口或依赖有变化，PR 就留给 owner。读取投影
+  `ReadCapability` 永远不会被这条链路改动；release 关闭了 ainvest 在用的
+  读取或放开了交易工具时直接拒绝。
+- 真实模型的 research 检查（`research-live-check.yml`）由 owner 在同一网站
+  用 passkey 签名触发，工作流在 GitHub 环境 `research-ai` 里再次验证签名后
+  才读取 Anthropic key。
+
+信任顺序要说清楚：**对这两个仓库有写权限的 GitHub 账号是最终的信任根。**
+能合并到 `main` 的人可以改 manifest、工作流、passkey 公钥列表和上面所有
+检查本身；仓库管理员还可以绕过 PR 规则。passkey 防的是审查网站
+（Cloudflare Worker、存储或账号）被攻破，不是 GitHub 账号被攻破。
+Robinhood 凭据只在一台 Mac 的 Keychain 里，那台 Mac 不是 GitHub Actions
+runner，运行的是 owner 自己拉取的代码。
 
 ### 5.2 Research Agent
 
@@ -827,7 +853,7 @@ ainvest/
 
 敏感信息不得进入 Git：
 
-- Anthropic API key（只存在 macOS Keychain / 运行时密钥存储）
+- Anthropic API key（真实模型检查用的那一把是 GitHub 环境 `research-ai` 的 secret，只有 `main` 上签名验证通过的工作流能读；本地运行时只放在 macOS Keychain / 运行时密钥存储）
 - Telegram Bot token
 - Telegram webhook secret
 - Operator authentication client secret 或 service credential
@@ -953,7 +979,7 @@ REQUIRE_COMPLETE_RISK_LIMITS=true
 
 ### Phase 2：研究能力
 
-- 建立 Robinhood Non-Trading Gateway 接口和完整 capability manifest；固定 35 个读取能力、11 个非交易 mutation 与 30 个拒绝能力；ainvest 仅投影已有 10 个命名读取能力；在尚未授权 MCP 时使用 fake 或可选 yfinance 完成开发
+- 建立 Robinhood Non-Trading Gateway 接口和完整 capability manifest；固定 35 个读取能力、11 个非交易 mutation 与 30 个拒绝能力；ainvest 仅投影 11 个命名读取能力；在尚未授权 MCP 时使用 fake 或可选 yfinance 完成开发
 - 接入 GDELT、SEC EDGAR 和公司 Investor Relations 新闻/事件数据
 - 接入 SEC 原始申报，并为 Robinhood MCP 标准化基本面预留统一适配器
 - 实现技术指标工具
@@ -978,10 +1004,10 @@ REQUIRE_COMPLETE_RISK_LIMITS=true
 
 - 连接官方 Trading MCP
 - 读取实时报价、price book、历史行情、基本面、账户、持仓、购买力和订单历史
-- 通过 Robinhood Non-Trading Gateway 暴露固定白名单能力和版本化数据；审查 manifest 的允许读取面固定为 36 个能力，ainvest 的命名读取投影仍为已有 10 个能力，非交易写入面仅允许 11 个明确命名的 watchlist/saved-scan mutation；10 个交易能力、4 个 alert mutation、4 个 SEC 读取和 8 个其他 crypto/alert 非写入能力只作为已知 provider surface 记录并保持 denied
+- 通过 Robinhood Non-Trading Gateway 暴露固定白名单能力和版本化数据；审查 manifest 的允许读取面固定为 35 个能力，ainvest 的命名读取投影为 11 个能力，非交易写入面仅允许 11 个明确命名的 watchlist/saved-scan mutation；10 个交易能力、4 个 alert mutation、4 个 SEC 读取和 12 个其他非写入能力只作为已知 provider surface 记录并保持 denied
 - 将真实组合快照用于 Paper Trading
 
-验收标准：审查 manifest 精确允许 35 个读取能力和 11 个非交易 mutation，并永久拒绝 10 个交易能力以及其余 20 个已知但未授权的 SEC/crypto/alert/scanner/reference 能力；ainvest 当前只能调用已有 10 个命名读取能力，不能调用任何非交易 mutation、SEC、crypto、alert、scanner、reference、交易或未知能力，除非后续独立任务明确扩展该投影；实时报价契约满足时间戳、bid/ask、新鲜度和 schema 要求，失败时不会回退到其他行情源。
+验收标准：审查 manifest 精确允许 35 个读取能力和 11 个非交易 mutation，并永久拒绝 10 个交易能力以及其余 20 个已知但未授权的 SEC/crypto/alert/scanner/reference 能力；ainvest 当前只能调用 11 个命名读取能力，不能调用任何非交易 mutation、SEC、crypto、alert、scanner、reference、交易或未知能力，除非后续独立任务明确扩展该投影；实时报价契约满足时间戳、bid/ask、新鲜度和 schema 要求，失败时不会回退到其他行情源。
 
 ### Phase 5：受控实盘
 

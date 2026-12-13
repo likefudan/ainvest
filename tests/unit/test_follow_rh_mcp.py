@@ -5,7 +5,10 @@ from __future__ import annotations
 import copy
 import hashlib
 import importlib.util
+import io
 import json
+import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -91,3 +94,129 @@ def test_allowing_a_trading_tool_is_refused() -> None:
     pins_text = follow.PINS.read_text(encoding="utf-8")
     with pytest.raises(follow.FollowError, match="trading"):
         follow.rewrite_pins(pins_text, _release(), _manifest(place_equity_order="allowed"))
+
+
+def _wheel(version: str, files: dict[str, bytes] | None = None, requires: str = "mcp<3") -> bytes:
+    info = f"rh_mcp-{version}.dist-info"
+    members = {
+        "rh_mcp/gateway.py": b"def open_gateway(): ...\n",
+        "rh_mcp/manifests/read-manifest.json": f'{{"v": "{version}"}}'.encode(),
+        f"{info}/METADATA": (
+            f"Metadata-Version: 2.5\nName: rh-mcp\nVersion: {version}\n"
+            f"Requires-Dist: {requires}\n\n# README for {version}\n"
+        ).encode(),
+        f"{info}/WHEEL": b"Wheel-Version: 1.0\nGenerator: hatchling 1.0\nTag: py3-none-any\n",
+        f"{info}/entry_points.txt": b"[console_scripts]\nrh-mcp = rh_mcp.cli:main\n",
+        f"{info}/RECORD": f"record of {version}".encode(),
+    } | (files or {})
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+    return buffer.getvalue()
+
+
+@pytest.mark.unit
+def test_a_manifest_only_release_installs_the_same_code() -> None:
+    assert follow.code_differences(_wheel("1.0.0"), "1.0.0", _wheel("1.0.1"), "1.0.1") == []
+
+
+@pytest.mark.unit
+def test_changed_added_and_removed_code_is_named_for_the_owner() -> None:
+    old = _wheel("1.0.0", {"rh_mcp/old.py": b"x"})
+    new = _wheel(
+        "1.0.1",
+        {"rh_mcp/gateway.py": b"def open_gateway(): import os\n", "rh_mcp/new.py": b"y"},
+    )
+    assert follow.code_differences(old, "1.0.0", new, "1.0.1") == [
+        "added rh_mcp/new.py",
+        "removed rh_mcp/old.py",
+        "changed rh_mcp/gateway.py",
+    ]
+
+
+@pytest.mark.unit
+def test_a_new_dependency_or_entry_point_is_not_a_manifest_refresh() -> None:
+    old = _wheel("1.0.0")
+    assert follow.code_differences(
+        old, "1.0.0", _wheel("1.0.1", requires="mcp<3\nRequires-Dist: evil"), "1.0.1"
+    ) == ["changed package metadata or dependencies"]
+    hooked = _wheel(
+        "1.0.1",
+        {"rh_mcp-1.0.1.dist-info/entry_points.txt": b"[console_scripts]\nrh-mcp = evil:main\n"},
+    )
+    assert follow.code_differences(old, "1.0.0", hooked, "1.0.1") == [
+        "changed dist-info/entry_points.txt"
+    ]
+    # A second metadata directory would be installed as a different project.
+    stray = _wheel("1.0.1", {"rh_mcp-9.9.9.dist-info/METADATA": b"Name: other\n"})
+    assert follow.code_differences(old, "1.0.0", stray, "1.0.1") == [
+        "added rh_mcp-9.9.9.dist-info/METADATA"
+    ]
+
+
+@pytest.mark.unit
+def test_provenance_is_asked_of_the_release_workflow_at_that_tag_and_commit() -> None:
+    seen: list[Sequence[str]] = []
+
+    def accept(command: Sequence[str]) -> int:
+        seen.append(command)
+        return 0
+
+    follow.verify_attestation("rh_mcp-1.0.1.tar.gz", b"sdist", "v1.0.1", "a" * 40, accept)
+    (command,) = seen
+    assert list(command[:3]) == ["gh", "attestation", "verify"]
+    assert command[3].endswith("/rh_mcp-1.0.1.tar.gz")
+    assert list(command[4:]) == [
+        "--repo",
+        "likefudan/rh-mcp",
+        "--signer-workflow",
+        "likefudan/rh-mcp/.github/workflows/release.yml",
+        "--source-ref",
+        "refs/tags/v1.0.1",
+        "--source-digest",
+        "a" * 40,
+        "--deny-self-hosted-runners",
+    ]
+
+
+@pytest.mark.unit
+def test_a_release_without_provenance_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pins_before = follow.PINS.read_text(encoding="utf-8")
+    release = _release() | {"wheel_bytes": _wheel("9.9.9"), "sdist_bytes": b"sdist"}
+    monkeypatch.setattr(follow, "fetch_release", lambda tag: (release, _manifest()))
+    monkeypatch.setattr(
+        follow,
+        "verify_release",
+        lambda r: follow.verify_attestation(
+            r["wheel"], r["wheel_bytes"], r["tag"], r["commit"], lambda command: 1
+        ),
+    )
+    with pytest.raises(follow.FollowError, match="no valid build provenance"):
+        follow.bump("v9.9.9")
+    assert follow.PINS.read_text(encoding="utf-8") == pins_before
+
+    def missing(command: Sequence[str]) -> int:
+        raise FileNotFoundError("gh")
+
+    with pytest.raises(follow.FollowError, match="could not run the provenance check"):
+        follow.verify_attestation("x.whl", b"", "v9.9.9", "a" * 40, missing)
+
+
+@pytest.mark.unit
+def test_the_pinned_wheel_is_checked_against_its_own_pin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(follow, "_get", lambda url: b"not the pinned wheel")
+    with pytest.raises(follow.FollowError, match="no longer matches its pinned sha256"):
+        follow.fetch_pinned_wheel(follow.PINS.read_text(encoding="utf-8"))
+
+
+@pytest.mark.unit
+def test_only_a_manifest_only_follow_may_merge_itself() -> None:
+    workflow = (REPO_ROOT / ".github/workflows/follow-rh-mcp.yml").read_text(encoding="utf-8")
+    merge = workflow.index("gh pr merge")
+    guard = workflow.rindex('if [ "$AUTO_MERGE" = "true" ]; then', 0, merge)
+    assert "else" not in workflow[guard:merge]
+    assert workflow.count("gh pr merge") == 1
+    assert "set -o pipefail" in workflow

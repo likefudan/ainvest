@@ -117,7 +117,7 @@ affect funds are marked **critical**.
 | Crossing | From → To | Payload | Controls | Threats |
 |---|---|---|---|---|
 | X1 | External → Data | Quotes, filings, news, calendar | Source tags, freshness, quality flags; no silent mix of as-of times | `T-016` |
-| X2 | Data → Research | Versioned read schemas only | Explicitly named 10-operation projection over the gateway's 35 reviewed `mutates=false` capabilities; no generic capability invocation, no non-trading mutation, no trading capability | `T-007`, `T-016` |
+| X2 | Data → Research | Versioned read schemas only | Explicitly named 11-operation projection over the gateway's 35 reviewed `mutates=false` capabilities; no generic capability invocation, no non-trading mutation, no trading capability | `T-007`, `T-016` |
 | X3 | Research → Strategy | Immutable `ResearchPacket` | Schema validation; incomplete packet cannot drive trading | `T-001` |
 | X4 | Strategy → Risk | `TradeSignal` only | Worker isolation; no broker/network; conformance suite | `T-001` |
 | X5 | Risk → Approval | Frozen `OrderProposal` + `order_hash` | Canonical hash; complete risk limits; session rules | `T-004`, `T-015` |
@@ -128,6 +128,8 @@ affect funds are marked **critical**.
 | X10 **critical** | Operator → Execution/DB | Kill switch, cancel, review, audit query | Non-Telegram operator auth; roles; audit | `T-011`, `T-012`, `T-013` |
 | X11 | Any service → Database | Domain rows + audit | Redaction; append-only audit; least-privilege DB roles | `T-012`, `T-014` |
 | X12 | External Telegram → Approval poller/webhook | Updates | Persisted offset; update_id idempotency; webhook secret when used | `T-006`, `T-008` |
+| X13 | `rh-mcp` release → ainvest pins (build time, hourly `follow-rh-mcp.yml`) | Wheel, sdist, manifest | Build provenance from `rh-mcp`'s `release.yml` at the tag and commit; wheel compared file by file with the pinned one, auto-merge only when nothing but the manifest and version differ; read projection never changes; refusal if a projected read closes or a trading tool opens | `T-002`, `T-016` |
+| X14 | Review site (`trading.llmat.dev`) → `research-live-check.yml` | Passkey-signed request to run the real-model check | Signature verified again in the workflow against `.github/reviewer-passkeys.json`; Anthropic key only in the `research-ai` environment on `main`; reports returned over OIDC, never to public logs | `T-002`, `T-007`, `T-014` |
 
 ## 4. Credential and secret flow
 
@@ -155,7 +157,7 @@ flowchart LR
 
 | Secret | Allowed domains | Forbidden domains | Decision / task refs |
 |---|---|---|---|
-| Anthropic API key | Research | Strategy, Approval, Execution, Operator UI | `DEC-009`, `P04-T6`, `P08-T7` |
+| Anthropic API key (for real-model checks: a secret of the GitHub environment `research-ai`, `main` only) | Research | Strategy, Approval, Execution, Operator UI | `DEC-009`, `P04-T6`, `P08-T7` |
 | Telegram Bot token / webhook secret | Approval | Research, Strategy, Execution write path | `DEC-010`, `P05-T4`, `P05-T5`, `P08-T7` |
 | WebAuthn RP/server secrets + public credentials | Approval (+ DB for public credential metadata) | Strategy; Telegram bootstrap | `DEC-006`, `DEC-016`, `P05-T2`, `P05-T3` |
 | Robinhood MCP read-broker token (trading-capable; restrained by the reviewed no-trading manifest) | Data / Non-Trading Gateway | Strategy, Research direct MCP access, Approval | `DEC-003`, `P06-T0`–`P06-T2`, `P08-T7` |
@@ -217,3 +219,8 @@ live guard (`P07-T1`, `P07-T4`), and safety tests (`P05-T8`, `P08-T15`).
   Worker isolation boundary (`P03-T4`).
 - External providers are trusted for availability, not for ainvest
   authorization decisions; all provider inputs are validated and fail closed.
+- **Write access to the `ainvest` and `rh-mcp` repositories is the root of
+  trust.** Every control in this document is code or configuration in one of
+  them, and a GitHub account or token that can merge to `main` can change it.
+  The passkey used on the review site defends against a compromised site,
+  not against a compromised GitHub account.
