@@ -93,6 +93,7 @@ class PaperBroker:
         initial_cash: Decimal | str | int,
         rng: Random | None = None,
         snapshot_id_prefix: str = "paper_snap",
+        initial_positions: Sequence[PositionSnapshot] = (),
     ) -> None:
         self._costs = cost_model
         self._clock = clock
@@ -104,6 +105,20 @@ class PaperBroker:
         self._snapshot_seq = 0
         self._ledger_as_of = _require_utc(clock())
         self._positions: dict[str, _PositionBook] = {}
+        for position in initial_positions:
+            # Opening holdings carried over from a persisted Paper account.
+            # A position without a known average cost cannot be valued or
+            # reconciled, so it fails closed here.
+            key = position.instrument.instrument_id
+            if key in self._positions or position.quantity <= ZERO:
+                raise ValueError("initial positions must be unique and positive")
+            if position.average_cost is None or position.average_cost <= ZERO:
+                raise ValueError("initial positions need a positive average cost")
+            self._positions[key] = _PositionBook(
+                instrument=position.instrument,
+                quantity=canonicalize_decimal(position.quantity),
+                average_cost=canonicalize_decimal(position.average_cost),
+            )
         self._orders: dict[str, _WorkingOrder] = {}  # broker_order_id
         self._by_client: dict[str, str] = {}  # client_order_id -> broker_order_id
         self._submit_fingerprints: dict[str, _SubmitFingerprint] = {}

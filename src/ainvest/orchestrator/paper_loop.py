@@ -7,7 +7,7 @@ Never auto-approves; broker writes go through ``InProcessCommandDispatcher``.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -74,6 +74,7 @@ from ainvest.risk import (
     InstrumentMetadata,
     KillSwitchSnapshot,
     PretradeRequest,
+    RecentOrderSubmission,
     RiskContext,
     RiskRuleConfig,
     SectorAssignment,
@@ -82,12 +83,12 @@ from ainvest.risk import (
 )
 from ainvest.schemas.approval import ApprovalEventOutcome
 from ainvest.schemas.broker import BrokerFill, BrokerOrderStatus, ReconciliationOutcome
-from ainvest.schemas.common import InstrumentIdentity, canonicalize_decimal, ensure_utc
+from ainvest.schemas.common import InstrumentIdentity, OrderSide, canonicalize_decimal, ensure_utc
 from ainvest.schemas.market import MarketQuote
 from ainvest.schemas.orders import CandidateOrder, OrderProposal
 from ainvest.schemas.portfolio import AccountScope, PortfolioSnapshot
 from ainvest.schemas.risk import RiskOutcome
-from ainvest.schemas.strategy import StrategyContext, TradeSignal
+from ainvest.schemas.strategy import StrategyContext, StrategyState, TradeSignal
 from ainvest.strategies import StrategyDefinition, evaluate_in_worker
 from ainvest.strategies.reference.moving_average.plugin import METADATA as MA_METADATA
 from ainvest.strategies.reference.moving_average.strategy import (
@@ -143,6 +144,16 @@ class PaperFlowConfig:
     approval_event_id: str = FIXED_APPROVAL_EVENT_ID
     client_order_id: str = FIXED_CLIENT_ORDER_ID
     reconciliation_id: str = FIXED_RECONCILIATION_ID
+    #: Kill-switch view for both risk evaluations. The scheduled daily run
+    #: always supplies one read from operator state; tests keep the default.
+    kill_switch: KillSwitchSnapshot = field(default_factory=KillSwitchSnapshot)
+    #: Re-reads a fresh quote right before pre-trade risk; pre-trade then
+    #: evaluates at that quote's receive time and the Paper fill uses it.
+    #: ``None`` keeps the proposal-time quote (deterministic replay and tests).
+    pretrade_refresh: Callable[[], MarketQuote] | None = None
+    #: Prior submissions in the duplicate window. ``None`` means history is
+    #: unavailable, which makes the duplicate rules reject (fail closed).
+    recent_submissions: tuple[RecentOrderSubmission, ...] | None = ()
 
 
 @dataclass
@@ -158,6 +169,8 @@ class _FlowState:
     prior_broker_outcome: CommandOutcome | None = None
     last_recon_outcome: str | None = None
     last_recon_reason: str | None = None
+    next_strategy_state: StrategyState | None = None
+    fills: tuple[BrokerFill, ...] = ()
 
 
 class _FixedPretradeMarketData:
@@ -172,6 +185,26 @@ class _FixedPretradeMarketData:
     def fetch_portfolio(self, *, as_of: datetime) -> PortfolioSnapshot:
         del as_of
         return self._portfolio
+
+
+def _seed_ledger(ledger: PortfolioLedger, portfolio: PortfolioSnapshot) -> None:
+    """Carry opening holdings into the reconciliation ledger at their cost."""
+    for position in portfolio.positions:
+        assert position.average_cost is not None
+        ident = position.instrument
+        result = ledger.apply_fill(
+            BrokerFill(
+                fill_id=f"opening_{ident.instrument_id}",
+                broker_order_id=f"opening_{ident.instrument_id}",
+                quantity=position.quantity,
+                price=position.average_cost,
+                filled_at=ledger.as_of,
+            ),
+            side=OrderSide.BUY,
+            instrument=ident,
+        )
+        if result.status.value != "APPLIED":
+            raise ValueError("opening position could not be seeded")
 
 
 class _UnknownWritePort:
@@ -362,6 +395,9 @@ def _result(
         filled_quantity=filled_quantity,
         conservation_ok=conservation_ok,
         error=error,
+        proposal=proposal,
+        next_strategy_state=state.next_strategy_state,
+        fills=state.fills,
     )
 
 
@@ -412,6 +448,7 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
             error=run.failure_message or "strategy produced no signals",
         )
     signals: tuple[TradeSignal, ...] = run.result.signals
+    state.next_strategy_state = run.result.next_state
     signal_digest = digest_json(
         [s.model_dump(mode="json") for s in signals],
     )
@@ -420,7 +457,11 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
         name="evaluate_strategy",
         as_of=as_of,
         digests={"signals": signal_digest},
-        payload={"signal_ids": [s.signal_id for s in signals]},
+        payload={
+            "signal_ids": [s.signal_id for s in signals],
+            "intents": [s.intent.value for s in signals],
+            "reason_codes": [code for s in signals for code in s.reason_codes],
+        },
     )
 
     # 2-3. Aggregate + select.
@@ -481,7 +522,7 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
         portfolio=config.portfolio,
         short_term_volatility_bps=config.short_term_volatility_bps,
         exposure_inputs=exposure,
-        kill_switch=KillSwitchSnapshot(),
+        kill_switch=config.kill_switch,
     )
     risk_out = evaluate_risk(risk_ctx, calendar=calendar)
     _record(
@@ -630,22 +671,31 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
     )
 
     # 8. Pre-trade re-evaluation (fresh decision id).
+    fill_quote = config.quote
+    pretrade_as_of = as_of
+    pretrade_portfolio = config.portfolio
+    if config.pretrade_refresh is not None:
+        fill_quote = config.pretrade_refresh()
+        pretrade_as_of = max(as_of, ensure_utc(fill_quote.provenance.received_at))
+        # The Paper account cannot change between proposal and pre-trade
+        # inside one run; only its evaluation time moves forward.
+        pretrade_portfolio = config.portfolio.model_copy(update={"as_of": pretrade_as_of})
     pretrade = evaluate_pretrade(
         PretradeRequest(
             risk_decision_id=config.pretrade_risk_id,
-            as_of=as_of,
+            as_of=pretrade_as_of,
             candidate=candidate,
             instrument=config.instrument,
             config=config.risk_config,
             client_order_id=config.client_order_id,
             proposal_order_hash=proposal.order_hash,
             prior_proposal_decision_id=config.proposal_risk_id,
-            recent_submissions=(),
+            recent_submissions=config.recent_submissions,
             exposure_inputs=exposure,
             short_term_volatility_bps=config.short_term_volatility_bps,
         ),
-        market_data=_FixedPretradeMarketData(quote=config.quote, portfolio=config.portfolio),
-        kill_switch=KillSwitchSnapshot(),
+        market_data=_FixedPretradeMarketData(quote=fill_quote, portfolio=pretrade_portfolio),
+        kill_switch=config.kill_switch,
         calendar=calendar,
         prior_decision=risk_out.decision,
     )
@@ -686,7 +736,7 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
         )
 
     # 9. Broker submit via dispatcher (idempotent; no blind retry).
-    clock_moment = as_of
+    clock_moment = pretrade_as_of
     portfolio_cash = canonicalize_decimal(config.portfolio.cash)
     if portfolio_cash != canonicalize_decimal(config.opening_cash):
         return _result(
@@ -705,6 +755,7 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
         cost_model=costs,
         clock=lambda: clock_moment,
         initial_cash=portfolio_cash,
+        initial_positions=config.portfolio.positions,
     )
     uses_local_broker = config.write_port is None and not config.raise_unknown_on_submit
     write_port: BrokerWritePort
@@ -1065,20 +1116,21 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
         broker_order_id=broker_order_id,
     )
 
-    # 10. Inject market event → fill(s).
-    clock_moment = as_of + timedelta(seconds=30)
+    # 10. Inject market event → fill(s), at the freshest quote we hold.
+    clock_moment = pretrade_as_of + timedelta(seconds=30)
     fills = broker.inject_market_event(
         PaperMarketEvent(
             event_id="mevt_01HZYD4APAPER0001",
             instrument_id=proposal.instrument_id,
-            bid=canonicalize_decimal(config.quote.bid or config.quote.last_price),
-            ask=canonicalize_decimal(config.quote.ask or config.quote.last_price),
-            last=canonicalize_decimal(config.quote.last_price),
+            bid=canonicalize_decimal(fill_quote.bid or fill_quote.last_price),
+            ask=canonicalize_decimal(fill_quote.ask or fill_quote.last_price),
+            last=canonicalize_decimal(fill_quote.last_price),
             liquidity=config.market_liquidity,
             observed_at=clock_moment,
         )
     )
     fill_ids = tuple(f.fill_id for f in fills)
+    state.fills = tuple(fills)
     filled_qty = sum((f.quantity for f in fills), Decimal("0"))
     orders = broker.get_orders(AccountScope.PAPER)
     broker_order = next(o for o in orders if o.broker_order_id == broker_order_id)
@@ -1116,12 +1168,17 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
     )
 
     # 11. Reconcile + ledger conservation.
+    opening_basis = sum(
+        (p.quantity * (p.average_cost or Decimal("0")) for p in config.portfolio.positions),
+        Decimal("0"),
+    )
     ledger = PortfolioLedger(
         account_scope=AccountScope.PAPER,
         currency=proposal.currency,
-        opening_cash=config.opening_cash,
+        opening_cash=canonicalize_decimal(config.opening_cash + opening_basis),
         as_of=as_of,
     )
+    _seed_ledger(ledger, config.portfolio)
     fee_map = {f.fill_id: _fee_for_fill(f, costs) for f in fills}
     local = LocalOrderExpectation(
         client_order_id=config.client_order_id,

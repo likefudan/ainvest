@@ -1,0 +1,22 @@
+# Scheduled daily Paper run (ainvest-daily-paper). Operator config; keep the
+# real file untracked at ~/.config/ainvest/daily-paper.yaml (chmod 600).
+schema_version: "1.0"
+
+# Owner decision 2026-12-13: Paper orders are approved automatically and
+# marked "paper_auto" in the account. "pending" stops every order at
+# APPROVAL_PENDING instead. There is no live trading path either way.
+approval: paper_auto
+
+# Standalone virtual Paper account (owner decision 2026-12-13). Used only when
+# the account file does not exist yet; changing it later has no effect.
+opening_cash: "10000"
+
+# List-price USD cap per calendar month for research model calls. A symbol is
+# skipped when its worst case (about USD 0.42) would exceed what is left.
+monthly_research_budget_usd: "20"
+
+# At most 5 symbols. Each must also be on the risk allowlist and in the
+# reviewed instrument reference. cik enables SEC filings and fundamentals.
+watchlist:
+  - symbol: AAPL
+    cik: "320193"

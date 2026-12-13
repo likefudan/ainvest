@@ -1,0 +1,448 @@
+"""Scheduled daily Paper run over a fake read gateway and a scripted model.
+
+No network, no real model, no broker: proves real-data composition (daily
+bars, price book, quotes) -> research -> strategy -> risk -> Paper fill ->
+persistent virtual account, across several trading days.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Mapping
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from pydantic import SecretStr
+
+from ainvest.agents.research_agent import AgentContext
+from ainvest.agents.research_models import ModelReply
+from ainvest.data.calendar_port import FakeMarketCalendar
+from ainvest.execution.robinhood.identity_proof import (
+    InstrumentReferenceTable,
+    ReviewedInstrument,
+)
+from ainvest.execution.robinhood.pins import EXPECTED_MANIFEST_DIGEST, PINNED_MANIFEST_VERSION
+from ainvest.execution.robinhood.prose import discard_provider_prose
+from ainvest.execution.robinhood.read_client import GatewayReadResult
+from ainvest.orchestrator.daily_paper import (
+    ACCOUNT_FILE,
+    KILL_SWITCH_FILE,
+    DailyPaperConfig,
+    DailyRunner,
+    WatchItem,
+)
+from ainvest.orchestrator.daily_sources import completed_sessions
+from ainvest.orchestrator.fixtures import make_risk_config
+from ainvest.orchestrator.paper_account import load_account
+from ainvest.risk import AllowlistEntry, RiskRuleConfig
+from ainvest.schemas.common import AssetType, ensure_utc
+from ainvest.schemas.strategy import StrategyState, StrategyStateItem, StrategyStateValueKind
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "rh_mcp" / "current"
+ACCOUNT = SecretStr("SENSITIVE-1234")
+INSTRUMENT_ID = "instrument-aapl-123"
+DAY1 = ensure_utc("2026-08-10T15:00:05Z")
+
+
+def _raw(name: str) -> dict[str, Any]:
+    for part in ("p06-t1-part1", "p06-t1-part2"):
+        path = FIXTURES / part / f"{name}.json"
+        if path.exists():
+            return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
+    raise FileNotFoundError(name)
+
+
+class _Client:
+    """Reads for one moment; ``rising`` picks the daily-bar trend."""
+
+    def __init__(self, *, now: str, rising: bool = True) -> None:
+        self.now = ensure_utc(now)
+        self.rising = rising
+        self.calls: list[str] = []
+
+    def _stamp(self, seconds: int) -> str:
+        return (self.now - timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
+
+    def _result(self, capability: str, raw: Mapping[str, Any], digest: str) -> GatewayReadResult:
+        self.calls.append(capability)
+        payload = discard_provider_prose(dict(raw))
+        assert isinstance(payload, dict)
+        return GatewayReadResult(
+            capability=capability,
+            manifest_version=PINNED_MANIFEST_VERSION,
+            manifest_digest=EXPECTED_MANIFEST_DIGEST,
+            schema_digest=f"sha256:{'b' * 64}",
+            result_digest=f"sha256:{digest * 64}",
+            observed_at=self._stamp(3),
+            payload=payload,
+            warnings=(),
+        )
+
+    async def read_equity_quotes(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        raw = _raw("get_equity_quotes")
+        raw["data"]["results"][0]["quote"].update(
+            venue_last_trade_time=self._stamp(5),
+            venue_bid_time=self._stamp(4),
+            venue_ask_time=self._stamp(4),
+        )
+        return self._result("get_equity_quotes", raw, "5")
+
+    async def read_equity_tradability(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        raw = _raw("get_equity_tradability")
+        raw["data"]["not_found"] = []
+        return self._result("get_equity_tradability", raw, "6")
+
+    async def read_search(self, arguments: Mapping[str, Any] | None = None) -> GatewayReadResult:
+        raw = {
+            "data": {
+                "results": [
+                    {
+                        "instrument_id": INSTRUMENT_ID,
+                        "symbol": "AAPL",
+                        "name": "Apple",
+                        "simple_name": "Apple",
+                    }
+                ],
+                "currency_pairs": [],
+                "market_indexes": [],
+            }
+        }
+        return self._result("search", raw, "7")
+
+    async def read_equity_price_book(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        raw = _raw("get_equity_price_book")
+        raw["data"]["books"][0]["updated_at"] = self._stamp(4)
+        raw["data"]["errors"] = []
+        return self._result("get_equity_price_book", raw, "8")
+
+    async def read_equity_historicals(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        assert arguments is not None and arguments["interval"] == "day"
+        sessions = completed_sessions("XNYS", before=self.now.date(), count=70)
+        bars = []
+        for index, day in enumerate(sessions):
+            step = Decimal(index) if self.rising else Decimal(70 - index)
+            close = Decimal("150") + step
+            bars.append(
+                {
+                    "begins_at": f"{day.isoformat()}T13:30:00Z",
+                    "open_price": str(close),
+                    "close_price": str(close),
+                    "high_price": str(close + 1),
+                    "low_price": str(close - 1),
+                    "volume": 1000,
+                    "session": "reg",
+                    "interpolated": False,
+                }
+            )
+        # Today's still-forming bar must be ignored.
+        bars.append(
+            {
+                "begins_at": f"{self.now.date().isoformat()}T13:30:00Z",
+                "open_price": "999",
+                "close_price": "999",
+                "high_price": "999",
+                "low_price": "999",
+                "volume": 1,
+                "session": "reg",
+                "interpolated": False,
+            }
+        )
+        raw = {
+            "data": {
+                "results": [
+                    {"symbol": "AAPL", "interval": "day", "bounds": "regular", "bars": bars}
+                ]
+            }
+        }
+        return self._result("get_equity_historicals", raw, "9")
+
+
+async def _model(context: AgentContext) -> ModelReply:
+    quote = await context.tools.quote()
+    await context.tools.history()
+    await context.tools.indicators()
+    await context.tools.concentration()
+    await context.tools.price_book()
+    await context.tools.news()
+    citation = quote.evidence[0]
+    body = json.dumps(
+        {
+            "schema_version": "1.0",
+            "bull_case": [
+                {
+                    "text": citation.summary,
+                    "evidence_ids": [citation.evidence_id],
+                    "kind": "observation",
+                }
+            ],
+            "bear_case": [],
+            "risks": [],
+            "open_questions": [],
+        }
+    )
+    return ModelReply(
+        output_json=body,
+        request_ids=("req_daily",),
+        response_ids=("resp_daily",),
+        input_tokens=20_000,
+        output_tokens=1_000,
+        requests=1,
+    )
+
+
+def _reference() -> InstrumentReferenceTable:
+    return InstrumentReferenceTable(
+        reference_version="test-1",
+        instruments=(
+            ReviewedInstrument.model_validate(
+                {
+                    "symbol": "AAPL",
+                    "robinhood_instrument_id": INSTRUMENT_ID,
+                    "exchange_mic": "XNAS",
+                    "currency": "USD",
+                    "asset_type": "EQUITY",
+                    "country": "US",
+                    "price_increment": "0.01",
+                    "quantity_increment": "1",
+                    "reviewed_at": "2026-08-01T00:00:00Z",
+                    "reviewed_by": "owner",
+                    "sector": "TECH",
+                }
+            ),
+        ),
+    )
+
+
+def _risk() -> RiskRuleConfig:
+    return make_risk_config(
+        allowlist=(
+            AllowlistEntry(
+                instrument_id=INSTRUMENT_ID,
+                symbol="AAPL",
+                exchange="XNAS",
+                currency="USD",
+                asset_type=AssetType.EQUITY,
+            ),
+        ),
+        max_order_notional="1500",
+    )
+
+
+def _run(
+    state_dir: Path,
+    *,
+    now: str,
+    rising: bool = True,
+    approval: str = "paper_auto",
+    model: Any = _model,
+) -> dict[str, Any]:
+    client = _Client(now=now, rising=rising)
+    runner = DailyRunner(
+        client=client,
+        account_number=ACCOUNT,
+        config=DailyPaperConfig(
+            approval=cast(Any, approval), watchlist=(WatchItem(symbol="AAPL"),)
+        ),
+        risk_config=_risk(),
+        reference=_reference(),
+        state_dir=state_dir,
+        model=model,
+        sec_capture=lambda item, target: None,
+        clock=lambda: client.now,
+        calendar=FakeMarketCalendar(),
+    )
+    text = asyncio.run(runner.run()).to_json()
+    assert "SENSITIVE" not in text
+    return cast(dict[str, Any], json.loads(text))
+
+
+def _prime(state_dir: Path, fast_above: bool) -> None:
+    path = state_dir / ACCOUNT_FILE
+    account = load_account(path)
+    assert account is not None
+    state = StrategyState(
+        strategy="moving_average",
+        strategy_version="1.0.0",
+        updated_at=DAY1,
+        entries=(
+            StrategyStateItem(
+                key="fast_above_slow",
+                kind=StrategyStateValueKind.BOOLEAN,
+                boolean_value=fast_above,
+            ),
+        ),
+    )
+    path.write_text(
+        account.model_copy(update={"strategy_states": {"AAPL": state}}).model_dump_json()
+    )
+
+
+@pytest.mark.integration
+def test_first_day_initialises_strategy_and_is_idempotent(tmp_path: Path) -> None:
+    report = _run(tmp_path, now="2026-08-10T15:00:05Z")
+    assert report["status"] == "ok", report
+    line = report["symbols"][0]
+    assert line["research_status"] in ("complete", "partial"), line
+    assert line["terminal"] == "FAILED" and "no selected signals" in line["flow_error"]
+    assert "SMA_RELATIONSHIP_INITIALIZED" in line["signal"]
+    account = load_account(tmp_path / ACCOUNT_FILE)
+    assert account is not None and "AAPL" in account.strategy_states
+    assert account.cash == Decimal("10000") and account.last_run_date == date(2026, 8, 10)
+    assert (tmp_path / "research" / "2026-08-10" / "AAPL.json").stat().st_mode & 0o077 == 0
+    again = _run(tmp_path, now="2026-08-10T16:00:05Z")
+    assert again["status"] == "skipped" and again["code"] == "already_ran"
+
+
+@pytest.mark.integration
+def test_cross_buys_then_reverse_cross_sells_in_the_virtual_account(tmp_path: Path) -> None:
+    _run(tmp_path, now="2026-08-10T15:00:05Z")
+    _prime(tmp_path, fast_above=False)
+    bought = _run(tmp_path, now="2026-08-11T15:00:05Z")
+    line = bought["symbols"][0]
+    assert line["terminal"] == "FILLED", line
+    assert line["trade"]["side"] == "BUY"
+    account = load_account(tmp_path / ACCOUNT_FILE)
+    assert account is not None and len(account.holdings) == 1
+    assert account.cash < Decimal("10000")
+    assert account.trades[0].approval == "paper_auto"
+    assert len(account.submissions) == 1
+
+    sold = _run(tmp_path, now="2026-08-12T15:00:05Z", rising=False)
+    line = sold["symbols"][0]
+    assert line["terminal"] == "FILLED", line
+    assert line["trade"]["side"] == "SELL"
+    account = load_account(tmp_path / ACCOUNT_FILE)
+    assert account is not None and account.holdings == ()
+    assert account.fees_paid > 0
+    assert sold["account"]["trades"] == "2"
+
+
+@pytest.mark.integration
+def test_pending_approval_and_kill_switch_never_fill(tmp_path: Path) -> None:
+    _run(tmp_path, now="2026-08-10T15:00:05Z", approval="pending")
+    _prime(tmp_path, fast_above=False)
+    pending = _run(tmp_path, now="2026-08-11T15:00:05Z", approval="pending")
+    assert pending["symbols"][0]["terminal"] == "APPROVAL_PENDING"
+
+    _prime(tmp_path, fast_above=False)
+    (tmp_path / KILL_SWITCH_FILE).touch()
+    killed = _run(tmp_path, now="2026-08-12T15:00:05Z")
+    assert killed["kill_switch"] is True
+    # Proposal-phase risk is advisory for the kill switch; pre-trade blocks it.
+    assert killed["symbols"][0]["terminal"] in ("RISK_REJECTED", "PRE_TRADE_REJECTED")
+    account = load_account(tmp_path / ACCOUNT_FILE)
+    assert account is not None and account.trades == ()
+
+
+@pytest.mark.integration
+def test_no_model_or_budget_means_no_research_and_no_trade(tmp_path: Path) -> None:
+    report = _run(tmp_path, now="2026-08-10T15:00:05Z", model=None)
+    assert report["symbols"][0]["code"] == "research_disabled"
+    account = load_account(tmp_path / ACCOUNT_FILE)
+    assert account is not None
+    spent = account.model_copy(update={"research_spend": {"2026-08": Decimal("19.9")}})
+    (tmp_path / ACCOUNT_FILE).write_text(spent.model_dump_json())
+    report = _run(tmp_path, now="2026-08-11T15:00:05Z")
+    assert report["symbols"][0]["code"] == "research_budget_exhausted"
+
+
+def _cli_args(tmp_path: Path) -> list[str]:
+    import os
+
+    (tmp_path / "daily.yaml").write_text(
+        "schema_version: '1.0'\napproval: paper_auto\nwatchlist:\n  - symbol: AAPL\n"
+    )
+    (tmp_path / "risk.yaml").write_text(_risk().model_dump_json())
+    (tmp_path / "ref.yaml").write_text(_reference().model_dump_json())
+    (tmp_path / "env").write_text("")
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    account = secrets / "ROBINHOOD_READ_ACCOUNT_NUMBER"
+    account.write_text("SENSITIVE-1234")
+    os.chmod(account, 0o600)
+    return [
+        "--config", str(tmp_path / "daily.yaml"),
+        "--env-file", str(tmp_path / "env"),
+        "--secrets-dir", str(secrets),
+        "--risk-config", str(tmp_path / "risk.yaml"),
+        "--instrument-reference", str(tmp_path / "ref.yaml"),
+        "--state-dir", str(tmp_path / "state"),
+    ]  # fmt: skip
+
+
+@pytest.mark.integration
+def test_cli_runs_once_and_consumes_the_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from ainvest.orchestrator.daily_paper import main
+
+    client = _Client(now="2026-08-10T15:00:05Z")
+    opened: list[bool] = []
+    keys: list[str] = []
+
+    @asynccontextmanager
+    async def gateway() -> Any:
+        opened.append(True)
+        yield SimpleNamespace(client=client)
+
+    def factory(key: str) -> Any:
+        keys.append(key)
+        return _model
+
+    env = {"ANTHROPIC_API_KEY": "sk-test", "OTHER": "x"}
+    args = _cli_args(tmp_path)
+    kwargs: dict[str, Any] = {
+        "gateway_factory": gateway,
+        "model_factory": factory,
+        "environ": env,
+        "clock": lambda: client.now,
+        "calendar": FakeMarketCalendar(),
+    }
+    assert main(args, **kwargs) == 0
+    out = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert out["status"] == "ok" and out["symbols"][0]["research_status"]
+    assert keys == ["sk-test"] and "ANTHROPIC_API_KEY" not in env
+    assert "SENSITIVE" not in json.dumps(out)
+    reports = tmp_path / "state" / "reports"
+    assert (reports / "2026-08-10.json").stat().st_mode & 0o077 == 0
+    assert len((reports / "history.jsonl").read_text().splitlines()) == 1
+
+    # Same day again: skipped before the gateway opens.
+    assert main(args, **{**kwargs, "environ": {}}) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["code"] == "already_ran"
+    assert opened == [True]
+
+
+@pytest.mark.integration
+def test_cli_before_ten_does_not_open_the_gateway(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from ainvest.orchestrator.daily_paper import main
+
+    def never() -> Any:
+        raise AssertionError("gateway must not open")
+
+    code = main(
+        _cli_args(tmp_path),
+        gateway_factory=never,
+        environ={},
+        clock=lambda: ensure_utc("2026-08-10T13:45:00Z"),
+        calendar=FakeMarketCalendar(),
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["code"] == "too_early"
