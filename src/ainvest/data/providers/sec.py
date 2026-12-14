@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Final, NoReturn
+from zoneinfo import ZoneInfo
 
 from pydantic import AnyUrl, SecretStr
 
@@ -56,6 +57,9 @@ if TYPE_CHECKING:
     from httpx import BaseTransport
 
     from ainvest.secrets import SecretAccessService
+
+_EDGAR_TZ = ZoneInfo("America/New_York")
+_MAX_FILED_LAG_DAYS = 4
 
 SOURCE: Final = "sec.edgar.v1"
 _FORMS = frozenset({"10-K", "10-Q", "8-K", "4", "10-K/A", "10-Q/A", "8-K/A", "4/A"})
@@ -263,7 +267,10 @@ class SecEdgarAdapter:
                     if row.get("form") != filing.form_type:
                         raise ValueError("form conflict")
                     filed_date = date.fromisoformat(_text(row.get("filed")))
-                    if (filing.filed_at.date() - filed_date).days not in (0, 1):
+                    # EDGAR dates a filing accepted after its 17:30 ET cutoff on the
+                    # next business day (up to 4 calendar days across a long weekend).
+                    accepted_on = filing.filed_at.astimezone(_EDGAR_TZ).date()
+                    if not 0 <= (filed_date - accepted_on).days <= _MAX_FILED_LAG_DAYS:
                         raise ValueError("fact filing date conflicts with acceptance time")
                     if filing.report_period_end is None:
                         raise ValueError("missing filing period")

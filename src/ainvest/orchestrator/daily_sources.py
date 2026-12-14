@@ -10,7 +10,7 @@ only see data captured by then.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from importlib import import_module
 from typing import Final
@@ -67,6 +67,19 @@ def history_window_start(sessions: Sequence[date]) -> str:
     return f"{sessions[0].isoformat()}T00:00:00Z"
 
 
+def _session_day(begins_at: datetime) -> date:
+    """Session date of a daily bar.
+
+    Robinhood stamps day bars at midnight UTC of the session date
+    (``2026-12-11T00:00:00Z``), which in New York is the previous evening;
+    a bar that starts at any other time is dated in America/New_York.
+    """
+    utc = begins_at.astimezone(UTC)
+    if utc.time() == time(0):
+        return utc.date()
+    return begins_at.astimezone(_ET).date()
+
+
 def map_daily_history(
     read: HistoricalsRead,
     *,
@@ -89,7 +102,7 @@ def map_daily_history(
     wanted = set(sessions)
     by_day: dict[date, list[datetime]] = {}
     for bar in series[0].bars:
-        day = bar.begins_at.astimezone(_ET).date()
+        day = _session_day(bar.begins_at)
         if day in wanted:
             by_day.setdefault(day, []).append(bar.begins_at)
     if set(by_day) != wanted or any(len(starts) != 1 for starts in by_day.values()):

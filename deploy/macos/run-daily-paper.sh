@@ -39,9 +39,9 @@ status=$?
 set -e
 unset ANTHROPIC_API_KEY AINVEST_SEC_CONTACT
 
-# The runner's own summary is the last stdout line that starts with its JSON
-# header; library log lines may also reach stdout and are not the summary.
-summary="$(printf '%s\n' "$out" | grep '^{"command": "daily_paper"' | tail -n 1 || true)"
+# The runner's own summary is the last stdout line that is a JSON object naming
+# its command; library log lines may also reach stdout and are not the summary.
+summary="$(printf '%s\n' "$out" | grep '^{.*"command": "daily_paper"' | tail -n 1 || true)"
 if [[ -z "$summary" ]]; then
   summary="{\"command\": \"daily_paper\", \"status\": \"error\", \"code\": \"no_summary_exit_$status\"}"
 fi

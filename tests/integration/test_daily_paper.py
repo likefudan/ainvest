@@ -59,6 +59,9 @@ def _raw(name: str) -> dict[str, Any]:
 class _Client:
     """Reads for one moment; ``rising`` picks the daily-bar trend."""
 
+    # Robinhood stamps day bars at midnight UTC of the session date.
+    bar_time = "T00:00:00Z"
+
     def __init__(self, *, now: str, rising: bool = True) -> None:
         self.now = ensure_utc(now)
         self.rising = rising
@@ -136,7 +139,7 @@ class _Client:
             close = Decimal("150") + step
             bars.append(
                 {
-                    "begins_at": f"{day.isoformat()}T13:30:00Z",
+                    "begins_at": f"{day.isoformat()}{self.bar_time}",
                     "open_price": str(close),
                     "close_price": str(close),
                     "high_price": str(close + 1),
@@ -149,7 +152,7 @@ class _Client:
         # Today's still-forming bar must be ignored.
         bars.append(
             {
-                "begins_at": f"{self.now.date().isoformat()}T13:30:00Z",
+                "begins_at": f"{self.now.date().isoformat()}{self.bar_time}",
                 "open_price": "999",
                 "close_price": "999",
                 "high_price": "999",
@@ -533,3 +536,37 @@ def test_cli_search_observed_after_quotes_still_promotes(
     out = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert result == 0, out
     assert out["status"] == "ok"
+
+
+class _OpenStampedClient(_Client):
+    bar_time = "T14:30:00Z"
+
+
+@pytest.mark.integration
+def test_cli_accepts_day_bars_stamped_at_the_open(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from ainvest.orchestrator.daily_paper import main
+
+    client = _OpenStampedClient(now="2026-08-10T15:00:05Z")
+
+    @asynccontextmanager
+    async def gateway() -> Any:
+        yield SimpleNamespace(client=client)
+
+    assert (
+        main(
+            _cli_args(tmp_path),
+            gateway_factory=gateway,
+            model_factory=lambda key: _model,
+            environ={"ANTHROPIC_API_KEY": "sk-test"},
+            clock=lambda: client.now,
+            calendar=FakeMarketCalendar(),
+        )
+        == 0
+    )
+    out = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert out["status"] == "ok" and out["symbols"][0]["research_status"]
