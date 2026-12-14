@@ -103,6 +103,7 @@ ainvest-robinhood-account = "ainvest.orchestrator.robinhood_account_provisioning
 ainvest-instrument-reference = "ainvest.execution.robinhood.instrument_reference_tool:main"
 ainvest-gate4-rehearsal = "ainvest.orchestrator.gate4_rehearsal:main"
 ainvest-daily-paper = "ainvest.orchestrator.daily_paper:main"
+ainvest-universe = "ainvest.orchestrator.universe_tool:main"
 ainvest-telegram-provision = "ainvest.approval.telegram_provisioning:main"
 ainvest-telegram-read = "ainvest.orchestrator.telegram_queries:main"
 ainvest-gate3-rehearsal = "ainvest.orchestrator.gate3_rehearsal:main"
