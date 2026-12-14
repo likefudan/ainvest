@@ -46,6 +46,8 @@ class PaperFlowTerminal(StrEnum):
     SUBMIT_UNKNOWN = "SUBMIT_UNKNOWN"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
     FILLED = "FILLED"
+    NO_TRADE = "NO_TRADE"
+    """The strategies selected nothing to trade (e.g. HOLD); not a failure."""
     FAILED = "FAILED"
 
 

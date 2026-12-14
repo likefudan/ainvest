@@ -478,9 +478,8 @@ def _run_paper_flow(config: PaperFlowConfig) -> PaperFlowResult:
     if not chosen:
         return _result(
             state,
-            terminal=PaperFlowTerminal.FAILED,
+            terminal=PaperFlowTerminal.NO_TRADE,
             correlation_id=config.correlation_id,
-            error="no selected signals after aggregation",
         )
     signal = chosen[0]
 

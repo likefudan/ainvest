@@ -298,7 +298,7 @@ def test_first_day_initialises_strategy_and_is_idempotent(tmp_path: Path) -> Non
     assert report["status"] == "ok", report
     line = report["symbols"][0]
     assert line["research_status"] in ("complete", "partial"), line
-    assert line["terminal"] == "FAILED" and "no selected signals" in line["flow_error"]
+    assert line["terminal"] == "NO_TRADE" and "flow_error" not in line
     assert "SMA_RELATIONSHIP_INITIALIZED" in line["signal"]
     account = load_account(tmp_path / ACCOUNT_FILE)
     assert account is not None and "AAPL" in account.strategy_states
