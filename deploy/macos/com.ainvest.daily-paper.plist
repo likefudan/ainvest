@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Installed by deploy/macos/install.sh, which replaces __REPO__ and __HOME__. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.ainvest.daily-paper</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/deploy/macos/run-daily-paper.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>AINVEST_REPO</key>
+    <string>__REPO__</string>
+    <key>PATH</key>
+    <string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin</string>
+  </dict>
+  <!-- Every 30 minutes, and once after wake if a launch was missed while asleep. -->
+  <key>StartInterval</key>
+  <integer>1800</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/ainvest/launchd.out</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/ainvest/launchd.err</string>
+</dict>
+</plist>

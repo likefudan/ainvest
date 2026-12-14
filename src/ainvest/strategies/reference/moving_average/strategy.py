@@ -112,7 +112,9 @@ class MovingAverageStrategy:
             intent = SignalIntent.SELL
             reason = "SMA_FAST_CROSSED_BELOW_SLOW"
             strength = -self._strength(fast, slow)
-            target_weight = None
+            # Exit the whole position: the sizer needs an explicit target
+            # weight, and a SELL without one could never be sized.
+            target_weight = Decimal("0")
         else:
             intent = SignalIntent.HOLD
             reason = "SMA_NO_CROSS"

@@ -200,7 +200,7 @@ def test_rehearsal_proves_promotes_and_stops_before_submission() -> None:
     assert report["terminal"] == "APPROVAL_PENDING", report
 
     without_state = _run(_Client())
-    assert without_state["terminal"] == "FAILED"
+    assert without_state["terminal"] == "NO_TRADE"
     assert report["execution"] == "paper_not_submitted"
     assert report["read_only"] is True
     assert "search" in client.calls

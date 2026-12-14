@@ -59,7 +59,7 @@ def test_sell_on_cross_below() -> None:
     signal = result.signals[0]
     assert signal.intent is SignalIntent.SELL
     assert signal.reason_codes == ("SMA_FAST_CROSSED_BELOW_SLOW",)
-    assert signal.target_weight is None
+    assert signal.target_weight == 0
 
 
 @pytest.mark.unit

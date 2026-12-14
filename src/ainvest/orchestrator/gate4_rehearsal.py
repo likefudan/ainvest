@@ -87,6 +87,22 @@ DEFAULT_MAX_REFERENCE_AGE: Final = timedelta(days=90)
 DEFAULT_MAX_QUOTE_AGE_SECONDS: Final = 15
 
 
+class MarketReadPort(Protocol):
+    """The reads ``promote_symbols`` needs; no account reads."""
+
+    async def read_equity_quotes(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+    async def read_equity_tradability(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+    async def read_search(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+
 class RehearsalReadPort(AccountReadPort, Protocol):
     async def read_equity_quotes(
         self, arguments: Mapping[str, Any] | None = None
@@ -147,6 +163,85 @@ def _symbols_in_scope(
     return ordered
 
 
+async def promote_symbols(
+    client: MarketReadPort,
+    *,
+    account: SecretStr,
+    symbols: Sequence[str],
+    reference: InstrumentReferenceTable,
+    calendar: MarketCalendar,
+    clock: Callable[[], datetime],
+    max_reference_age: timedelta,
+    max_quote_age_seconds: int,
+) -> tuple[dict[str, PromotedQuote], dict[str, dict[str, Any]], datetime]:
+    """Read quotes/tradability/search and promote each symbol that proves out.
+
+    Returns the promoted quotes, a value-free proof verdict per symbol and the
+    receive time of the quote reads. A symbol that fails a proof is simply
+    absent from the promoted map.
+    """
+
+    quotes_result = await client.read_equity_quotes({"symbols": list(symbols)})
+    tradability_result = await client.read_equity_tradability(
+        {"account_number": account.get_secret_value(), "symbols": list(symbols)}
+    )
+    # Every read happens before the single receive time, so no read's provider
+    # observation can postdate it (provenance requires received_at >= observed_at).
+    search_results = {
+        item: await client.read_search({"query": item, "limit": 10}) for item in symbols
+    }
+    received = clock()
+    quotes = map_equity_quotes(
+        quotes_result, received_at=received, max_quote_age_seconds=max_quote_age_seconds
+    )
+    tradabilities = map_equity_tradability(
+        tradability_result, received_at=received, expected_symbols=tuple(symbols)
+    )
+    quote_by_symbol = {q.symbol: q for q in quotes.quotes}
+    trad_by_symbol = {t.instrument.symbol: t for t in tradabilities.tradabilities}
+
+    proofs: dict[str, dict[str, Any]] = {}
+    promoted: dict[str, PromotedQuote] = {}
+    for item in symbols:
+        quote = quote_by_symbol.get(item)
+        trad = trad_by_symbol.get(item)
+        if quote is None:
+            proofs[item] = {"verified": False, "failures": ["quote_missing"]}
+            continue
+        search = map_instrument_search(
+            search_results[item],
+            received_at=received,
+            symbol=item,
+        )
+        session = verify_regular_session(
+            quote,
+            quote_evidence=quotes.evidence,
+            tradability=trad,
+            tradability_evidence=tradabilities.evidence if trad is not None else None,
+            received_at=received,
+            calendar=calendar,
+        )
+        identity = verify_instrument_identity(
+            item,
+            reference=reference,
+            observed=search.instrument,
+            observed_evidence=search.evidence,
+            tradability=trad,
+            tradability_evidence=tradabilities.evidence if trad is not None else None,
+            now=received,
+            max_reference_age=max_reference_age,
+        )
+        proofs[item] = {
+            "session": [f.value for f in session.failures] or "verified",
+            "identity": [f.value for f in identity.failures] or "verified",
+        }
+        if session.verified and identity.verified:
+            promoted[item] = promote_quote(
+                quote, quote_evidence=quotes.evidence, session=session, identity=identity
+            )
+    return promoted, proofs, received
+
+
 async def run_gate4_rehearsal(
     *,
     client: RehearsalReadPort,
@@ -187,59 +282,18 @@ async def run_gate4_rehearsal(
         symbols = _symbols_in_scope(symbol, held, open_symbols)
 
         report.stage = "market_reads"
-        quotes_result = await client.read_equity_quotes({"symbols": symbols})
-        tradability_result = await client.read_equity_tradability(
-            {"account_number": account.get_secret_value(), "symbols": symbols}
+        promoted, proofs, received = await promote_symbols(
+            client,
+            account=account,
+            symbols=symbols,
+            reference=reference,
+            calendar=calendar,
+            clock=clock,
+            max_reference_age=max_reference_age,
+            max_quote_age_seconds=max_quote_age_seconds,
         )
-        received = clock()
-        quotes = map_equity_quotes(
-            quotes_result, received_at=received, max_quote_age_seconds=max_quote_age_seconds
-        )
-        tradabilities = map_equity_tradability(
-            tradability_result, received_at=received, expected_symbols=tuple(symbols)
-        )
-        quote_by_symbol = {q.symbol: q for q in quotes.quotes}
-        trad_by_symbol = {t.instrument.symbol: t for t in tradabilities.tradabilities}
-
+        report.proofs.update(proofs)
         report.stage = "proofs"
-        promoted: dict[str, PromotedQuote] = {}
-        for item in symbols:
-            quote = quote_by_symbol.get(item)
-            trad = trad_by_symbol.get(item)
-            if quote is None:
-                report.proofs[item] = {"verified": False, "failures": ["quote_missing"]}
-                continue
-            search = map_instrument_search(
-                await client.read_search({"query": item, "limit": 10}),
-                received_at=received,
-                symbol=item,
-            )
-            session = verify_regular_session(
-                quote,
-                quote_evidence=quotes.evidence,
-                tradability=trad,
-                tradability_evidence=tradabilities.evidence if trad is not None else None,
-                received_at=received,
-                calendar=calendar,
-            )
-            identity = verify_instrument_identity(
-                item,
-                reference=reference,
-                observed=search.instrument,
-                observed_evidence=search.evidence,
-                tradability=trad,
-                tradability_evidence=tradabilities.evidence if trad is not None else None,
-                now=received,
-                max_reference_age=max_reference_age,
-            )
-            report.proofs[item] = {
-                "session": [f.value for f in session.failures] or "verified",
-                "identity": [f.value for f in identity.failures] or "verified",
-            }
-            if session.verified and identity.verified:
-                promoted[item] = promote_quote(
-                    quote, quote_evidence=quotes.evidence, session=session, identity=identity
-                )
 
         if symbol not in promoted:
             report.stage, report.code = "proofs", "target_not_promoted"
@@ -452,8 +506,10 @@ def main(
 __all__ = [
     "Gate4RehearsalFailure",
     "Gate4Report",
+    "MarketReadPort",
     "RehearsalReadPort",
     "build_parser",
     "main",
+    "promote_symbols",
     "run_gate4_rehearsal",
 ]
