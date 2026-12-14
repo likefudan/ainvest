@@ -497,3 +497,39 @@ class _Failing:
             raise self._failure
 
         return fail
+
+
+class _SlowSearchClient(_Client):
+    """The search read lands after the quote reads, as on the real gateway."""
+
+    async def read_search(self, arguments: Mapping[str, Any] | None = None) -> GatewayReadResult:
+        self.now += timedelta(seconds=5)
+        return await super().read_search(arguments)
+
+
+@pytest.mark.integration
+def test_cli_search_observed_after_quotes_still_promotes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from ainvest.orchestrator.daily_paper import main
+
+    client = _SlowSearchClient(now="2026-08-10T15:00:05Z")
+
+    @asynccontextmanager
+    async def gateway() -> Any:
+        yield SimpleNamespace(client=client)
+
+    result = main(
+        _cli_args(tmp_path),
+        gateway_factory=gateway,
+        model_factory=lambda key: _model,
+        environ={"ANTHROPIC_API_KEY": "sk-test"},
+        clock=lambda: client.now,
+        calendar=FakeMarketCalendar(),
+    )
+    out = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert result == 0, out
+    assert out["status"] == "ok"

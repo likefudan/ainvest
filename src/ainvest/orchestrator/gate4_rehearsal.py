@@ -185,6 +185,11 @@ async def promote_symbols(
     tradability_result = await client.read_equity_tradability(
         {"account_number": account.get_secret_value(), "symbols": list(symbols)}
     )
+    # Every read happens before the single receive time, so no read's provider
+    # observation can postdate it (provenance requires received_at >= observed_at).
+    search_results = {
+        item: await client.read_search({"query": item, "limit": 10}) for item in symbols
+    }
     received = clock()
     quotes = map_equity_quotes(
         quotes_result, received_at=received, max_quote_age_seconds=max_quote_age_seconds
@@ -204,7 +209,7 @@ async def promote_symbols(
             proofs[item] = {"verified": False, "failures": ["quote_missing"]}
             continue
         search = map_instrument_search(
-            await client.read_search({"query": item, "limit": 10}),
+            search_results[item],
             received_at=received,
             symbol=item,
         )
