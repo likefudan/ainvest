@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from pydantic import ValidationError
 
@@ -413,16 +413,18 @@ def map_equity_tradability(
                     extended_hours_fractional_tradability=_strict_bool(
                         row, "extended_hours_fractional_tradability"
                     ),
-                    all_day_tradability=_optional_enum(
-                        row.get("all_day_tradability"), AllDayTradability
+                    all_day_tradability=_optional_session_enum(
+                        row.get("all_day_tradability"), AllDayTradability, "all_day_tradability"
                     ),
-                    twenty_four_seven_tradability=_optional_enum(
+                    twenty_four_seven_tradability=_optional_session_enum(
                         row.get("twenty_four_seven_tradability"),
                         TwentyFourSevenTradability,
+                        "twenty_four_seven_tradability",
                     ),
-                    short_selling_tradability=_optional_enum(
+                    short_selling_tradability=_optional_session_enum(
                         row.get("short_selling_tradability"),
                         ShortSellingTradability,
+                        "short_selling_tradability",
                     ),
                     internal_halt_reason=_optional_untrusted(
                         row.get("internal_halt_reason"),
@@ -1049,6 +1051,23 @@ def _optional_string(value: object) -> str | None:
 
 def _optional_enum(value: object, enum_type: type[Any]) -> Any:
     return None if value in (None, "") else enum_type(_plain_string(value))
+
+
+_SESSION_TRADABILITY_SHORT_FORMS: Final = frozenset({"tradable", "untradable"})
+
+
+def _optional_session_enum(value: object, enum_type: type[Any], field: str) -> Any:
+    """Map a session tradability value in either Robinhood spelling.
+
+    Older responses prefix the field name (``all_day_tradability_tradable``);
+    the 2026.12 surface sends the bare ``tradable`` / ``untradable``.
+    """
+    if value in (None, ""):
+        return None
+    text = _plain_string(value)
+    if text in _SESSION_TRADABILITY_SHORT_FORMS:
+        text = f"{field}_{text}"
+    return enum_type(text)
 
 
 def _strict_bool(data: Mapping[str, Any], key: str) -> bool:

@@ -446,3 +446,54 @@ def test_cli_before_ten_does_not_open_the_gateway(
     )
     assert code == 0
     assert json.loads(capsys.readouterr().out)["code"] == "too_early"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ("mapping", "mapping_invalid_value"),
+        ("unexpected", "unexpected_RuntimeError"),
+    ],
+)
+def test_cli_failure_still_prints_one_summary_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], error: str, code: str
+) -> None:
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    from ainvest.execution.robinhood.mappers import MappingErrorCode, RobinhoodMappingError
+    from ainvest.orchestrator.daily_paper import main
+
+    failure: Exception = (
+        RobinhoodMappingError(MappingErrorCode.INVALID_VALUE)
+        if error == "mapping"
+        else RuntimeError("boom")
+    )
+
+    @asynccontextmanager
+    async def gateway() -> Any:
+        yield SimpleNamespace(client=_Failing(failure))
+
+    result = main(
+        _cli_args(tmp_path),
+        gateway_factory=gateway,
+        model_factory=lambda key: _model,
+        environ={"ANTHROPIC_API_KEY": "sk-test"},
+        clock=lambda: ensure_utc("2026-08-10T15:00:05Z"),
+        calendar=FakeMarketCalendar(),
+    )
+    assert result == 2
+    out = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert out == {"command": "daily_paper", "status": "error", "code": code}
+
+
+class _Failing:
+    def __init__(self, failure: Exception) -> None:
+        self._failure = failure
+
+    def __getattr__(self, name: str) -> Any:
+        async def fail(*args: Any, **kwargs: Any) -> Any:
+            raise self._failure
+
+        return fail

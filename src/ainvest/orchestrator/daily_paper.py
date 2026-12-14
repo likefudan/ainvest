@@ -31,6 +31,7 @@ import asyncio
 import json
 import os
 import sys
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
@@ -834,6 +835,10 @@ async def _run_cli(
     return report
 
 
+def _write_error(code: str) -> None:
+    sys.stdout.write(json.dumps({"command": "daily_paper", "status": "error", "code": code}) + "\n")
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -854,17 +859,17 @@ def main(
             _run_cli(namespace, gateway_factory, model_factory, env, clock, calendar)  # type: ignore[arg-type]
         )
     except DailyRunFailure as exc:
-        sys.stdout.write(
-            json.dumps({"command": "daily_paper", "status": "error", "code": exc.code}) + "\n"
-        )
+        _write_error(exc.code)
         return 2
     except GatewayReadError as exc:
-        sys.stdout.write(
-            json.dumps(
-                {"command": "daily_paper", "status": "error", "code": f"gateway_{exc.code.value}"}
-            )
-            + "\n"
-        )
+        _write_error(f"gateway_{exc.code.value}")
+        return 2
+    except RobinhoodMappingError as exc:
+        _write_error(f"mapping_{exc.code.value}")
+        return 2
+    except Exception as exc:
+        traceback.print_exc(file=sys.stderr)
+        _write_error(f"unexpected_{type(exc).__name__}")
         return 2
     sys.stdout.write(report.to_json() + "\n")
     return 0 if report.status in ("ok", "skipped") else 1

@@ -39,13 +39,30 @@ status=$?
 set -e
 unset ANTHROPIC_API_KEY AINVEST_SEC_CONTACT
 
-summary="$(printf '%s\n' "$out" | tail -n 1)"
+# The runner's own summary is the last stdout line that starts with its JSON
+# header; library log lines may also reach stdout and are not the summary.
+summary="$(printf '%s\n' "$out" | grep '^{"command": "daily_paper"' | tail -n 1 || true)"
+if [[ -z "$summary" ]]; then
+  summary="{\"command\": \"daily_paper\", \"status\": \"error\", \"code\": \"no_summary_exit_$status\"}"
+fi
 printf '%s %s\n' "$(date -u +%FT%TZ)" "$summary" >>"$LOGS/daily-paper.log"
 
-# One notification per real run (not for the half-hourly "skipped" launches).
+# Notify once per real run, never for the half-hourly "skipped" launches, and
+# only once per day for the same failure (a failed day retries every 30 min).
 if ! printf '%s' "$summary" | grep -q '"status": "skipped"'; then
-  text="$(printf '%s' "$summary" | "$REPO/.venv/bin/python" -I "$REPO/deploy/macos/summarize.py" 2>/dev/null \
-    || echo "daily paper finished with status $status")"
-  /usr/bin/osascript -e "display notification \"$text\" with title \"ainvest 模拟盘\"" >/dev/null 2>&1 || true
+  notify=1
+  if [[ "$status" -ne 0 ]]; then
+    marker="$STATE/.notified-$(date -u +%F)"
+    if [[ -f "$marker" ]] && grep -qxF -- "$summary" "$marker"; then
+      notify=0
+    else
+      printf '%s\n' "$summary" >>"$marker"
+    fi
+  fi
+  if [[ "$notify" -eq 1 ]]; then
+    text="$(printf '%s' "$summary" | "$REPO/.venv/bin/python" -I "$REPO/deploy/macos/summarize.py" 2>/dev/null \
+      || echo "daily paper finished with status $status")"
+    /usr/bin/osascript -e "display notification \"$text\" with title \"ainvest 模拟盘\"" >/dev/null 2>&1 || true
+  fi
 fi
 exit "$status"
