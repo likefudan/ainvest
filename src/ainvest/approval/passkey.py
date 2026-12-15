@@ -63,6 +63,7 @@ LIVE_ORDER_APPROVAL_FORMAT: Final = "ainvest-live-order-approval/1"
 LIVE_ORDER_KIND: Final = "live_order"
 REQUEST_ID_PATTERN: Final = re.compile(r"^[0-9a-f]{16}$")
 NONCE_PATTERN: Final = re.compile(r"^[0-9a-f]{64}$")
+CONTEXT_KEY_PATTERN: Final = re.compile(r"^[a-z_]{1,40}$")
 MAX_APPROVAL_WINDOW: Final = timedelta(hours=6)
 
 Decision = Literal["approve", "reject"]
@@ -269,6 +270,10 @@ def build_live_order_request(
         raise PasskeyVerificationError(
             "approval window must be positive and at most 6 hours",
             code=PasskeyErrorCode.MALFORMED,
+        )
+    if any(not CONTEXT_KEY_PATTERN.fullmatch(str(key)) for key in (context or {})):
+        raise PasskeyVerificationError(
+            "context keys must be short snake_case", code=PasskeyErrorCode.MALFORMED
         )
     if expires > ensure_utc(proposal.expires_at):
         raise PasskeyVerificationError(

@@ -206,7 +206,7 @@ class PasskeyPerOrderPolicy:
 
 @dataclass(frozen=True, slots=True)
 class SiteApprovalRelay:
-    """HTTP relay to ``/api/live-orders`` on the review site.
+    """HTTP relay to ``/api/mac/live-orders`` on the review site.
 
     The bearer token only lets the Mac publish requests and read decisions; it
     cannot approve anything (approval needs the owner's passkey, and this Mac
@@ -240,12 +240,12 @@ class SiteApprovalRelay:
 
     def publish(self, request: Mapping[str, Any]) -> None:
         body = json.dumps({"request": dict(request)}, separators=(",", ":")).encode("utf-8")
-        status, _ = self._call("POST", "/api/live-orders", body)
+        status, _ = self._call("POST", "/api/mac/live-orders", body)
         if status not in (200, 201):
             raise RelayError(f"publish answered HTTP {status}")
 
     def fetch_decision(self, request_id: str) -> Mapping[str, Any] | None:
-        status, payload = self._call("GET", f"/api/live-orders/{request_id}/decision")
+        status, payload = self._call("GET", f"/api/mac/live-orders/{request_id}/decision")
         if status == 404:
             return None
         if status != 200:

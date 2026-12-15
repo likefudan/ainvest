@@ -733,3 +733,64 @@ def test_shadow_mandate_is_recorded_but_never_approves(rig: Rig) -> None:
     service.advance()
     assert rig.ledger.load(rid).state is S.APPROVAL_PENDING
     assert rig.broker.calls == []
+
+
+GOLDEN = Path(__file__).resolve().parents[3] / "fixtures" / "live_orders" / "golden-challenge.json"
+
+
+def test_challenge_matches_the_site_worker_byte_for_byte() -> None:
+    """Same vector as rh-mcp review-site/test/live-order-golden.json (JS side)."""
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    assert (
+        challenge_for(golden["request"], golden["decision"]).hex() == golden["challenge_sha256_hex"]
+    )
+
+
+def test_site_relay_uses_the_mac_paths_and_https_only() -> None:
+    from ainvest.approval.live_policy import RelayError, SiteApprovalRelay
+
+    with pytest.raises(RelayError):
+        SiteApprovalRelay(base_url="http://trading.llmat.dev", token="t").fetch_decision("a" * 16)
+
+
+def test_site_relay_publishes_and_reads_decisions(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    from ainvest.approval.live_policy import RelayError, SiteApprovalRelay
+
+    seen: list[tuple[str, str, str | None]] = []
+    answers: dict[str, Any] = {}
+
+    class _Response(io.BytesIO):
+        status = 200
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def fake_urlopen(request: urllib.request.Request, timeout: float) -> _Response:
+        del timeout
+        seen.append((request.get_method(), request.full_url, request.get_header("Authorization")))
+        answer = answers.get(request.full_url)
+        if isinstance(answer, int):
+            raise urllib.error.HTTPError(request.full_url, answer, "x", None, None)  # type: ignore[arg-type]
+        response = _Response(json.dumps(answer or {}).encode())
+        response.status = 201 if request.get_method() == "POST" else 200
+        return response
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    relay = SiteApprovalRelay(base_url="https://trading.llmat.dev/", token="tok")
+    relay.publish({"request_id": "a" * 16})
+    decision_url = "https://trading.llmat.dev/api/mac/live-orders/" + "a" * 16 + "/decision"
+    answers[decision_url] = 404
+    assert relay.fetch_decision("a" * 16) is None
+    answers[decision_url] = {"decision": "approve"}
+    assert relay.fetch_decision("a" * 16) == {"decision": "approve"}
+    answers[decision_url] = 500
+    with pytest.raises(RelayError):
+        relay.fetch_decision("a" * 16)
+    assert seen[0] == ("POST", "https://trading.llmat.dev/api/mac/live-orders", "Bearer tok")
