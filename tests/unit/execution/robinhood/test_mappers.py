@@ -31,6 +31,7 @@ from ainvest.execution.robinhood.read_client import GatewayReadResult
 from ainvest.execution.robinhood.read_models import (
     UNAVAILABLE_UNTRUSTED_TEXT,
     AccountBinding,
+    AllDayTradability,
     BrokerageTradingType,
     HistoricalBounds,
     HistoricalInterval,
@@ -39,6 +40,8 @@ from ainvest.execution.robinhood.read_models import (
     ReportingPeriod,
     RobinhoodAccountScope,
     SessionEvidence,
+    ShortSellingTradability,
+    TwentyFourSevenTradability,
 )
 
 FIXTURES = Path(__file__).resolve().parents[3] / "fixtures" / "rh_mcp" / "current" / "p06-t1-part1"
@@ -587,3 +590,34 @@ def test_part2_rejects_symbol_identity_and_request_mismatches() -> None:
             received_at=RECEIVED_AT,
         )
     assert caught.value.code is MappingErrorCode.INCONSISTENT_DATA
+
+
+@pytest.mark.unit
+def test_session_tradability_accepts_bare_spelling() -> None:
+    """The 2026.12 Robinhood surface sends 'tradable' without the field prefix."""
+    raw = _provider_result("get_equity_tradability")
+    raw["data"]["results"][0].update(
+        all_day_tradability="tradable",
+        twenty_four_seven_tradability="untradable",
+        short_selling_tradability="tradable",
+    )
+    row = map_equity_tradability(
+        _result("get_equity_tradability", raw),
+        received_at=RECEIVED_AT,
+        expected_symbols=("AAPL", "MSFT"),
+    ).tradabilities[0]
+    assert row.all_day_tradability is AllDayTradability.TRADABLE
+    assert row.twenty_four_seven_tradability is TwentyFourSevenTradability.UNTRADABLE
+    assert row.short_selling_tradability is ShortSellingTradability.TRADABLE
+
+
+@pytest.mark.unit
+def test_session_tradability_rejects_unknown_spelling() -> None:
+    raw = _provider_result("get_equity_tradability")
+    raw["data"]["results"][0].update(all_day_tradability="sometimes")
+    with pytest.raises(RobinhoodMappingError):
+        map_equity_tradability(
+            _result("get_equity_tradability", raw),
+            received_at=RECEIVED_AT,
+            expected_symbols=("AAPL", "MSFT"),
+        )

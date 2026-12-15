@@ -149,7 +149,7 @@ def test_the_gateway_is_configured_with_the_recomputed_pin() -> None:
     # the call site reads would still pass if both moved together, which is
     # precisely the mutation this file exists to catch.
     assert surface.configs[0]["expected_manifest_digest"] == (
-        "sha256:b73100b38148174065064f6eced9040833900162de344a6d0eaa4c3bbbfff68d"
+        "sha256:0a3391bd8140a6b33a595488a57bca017a5c5a5aea26d53f0aa17a249bb0bbd4"
     )
     assert surface.configs[0]["allow_mutations"] is False
 

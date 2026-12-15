@@ -1,0 +1,83 @@
+# Daily-discovery universe (ainvest-universe). Every symbol here is screened
+# each trading day; only today's fresh SMA 20/50 crosses are researched.
+# Approving it is one batch review: `ainvest-universe resolve/draft`, then
+# `ainvest-instrument-reference approve`, then `ainvest-universe apply`
+# (docs/runbooks/daily-paper.md). US-listed common stocks only: ETFs are
+# refused by the Paper flow. Sector labels feed the 30% sector limit.
+# Starting point: large, liquid US companies across sectors (edit freely).
+schema_version: "1.0"
+universe:
+  # TECH
+  - {symbol: AAPL, sector: TECH}
+  - {symbol: MSFT, sector: TECH}
+  - {symbol: NVDA, sector: TECH}
+  - {symbol: AVGO, sector: TECH}
+  - {symbol: ORCL, sector: TECH}
+  - {symbol: CRM, sector: TECH}
+  - {symbol: AMD, sector: TECH}
+  - {symbol: ADBE, sector: TECH}
+  - {symbol: CSCO, sector: TECH}
+  - {symbol: QCOM, sector: TECH}
+  - {symbol: TXN, sector: TECH}
+  - {symbol: IBM, sector: TECH}
+  - {symbol: MU, sector: TECH}
+  - {symbol: NOW, sector: TECH}
+  - {symbol: INTC, sector: TECH}
+  # COMM
+  - {symbol: GOOGL, sector: COMM}
+  - {symbol: META, sector: COMM}
+  - {symbol: NFLX, sector: COMM}
+  - {symbol: DIS, sector: COMM}
+  - {symbol: TMUS, sector: COMM}
+  - {symbol: VZ, sector: COMM}
+  - {symbol: T, sector: COMM}
+  # CONS_DISC
+  - {symbol: AMZN, sector: CONS_DISC}
+  - {symbol: TSLA, sector: CONS_DISC}
+  - {symbol: HD, sector: CONS_DISC}
+  - {symbol: MCD, sector: CONS_DISC}
+  - {symbol: NKE, sector: CONS_DISC}
+  - {symbol: LOW, sector: CONS_DISC}
+  - {symbol: SBUX, sector: CONS_DISC}
+  - {symbol: BKNG, sector: CONS_DISC}
+  # CONS_STAPLES
+  - {symbol: WMT, sector: CONS_STAPLES}
+  - {symbol: COST, sector: CONS_STAPLES}
+  - {symbol: PG, sector: CONS_STAPLES}
+  - {symbol: KO, sector: CONS_STAPLES}
+  - {symbol: PEP, sector: CONS_STAPLES}
+  - {symbol: PM, sector: CONS_STAPLES}
+  # HEALTH
+  - {symbol: LLY, sector: HEALTH}
+  - {symbol: UNH, sector: HEALTH}
+  - {symbol: JNJ, sector: HEALTH}
+  - {symbol: ABBV, sector: HEALTH}
+  - {symbol: MRK, sector: HEALTH}
+  - {symbol: PFE, sector: HEALTH}
+  - {symbol: TMO, sector: HEALTH}
+  - {symbol: ABT, sector: HEALTH}
+  # FIN
+  - {symbol: JPM, sector: FIN}
+  - {symbol: V, sector: FIN}
+  - {symbol: MA, sector: FIN}
+  - {symbol: BAC, sector: FIN}
+  - {symbol: WFC, sector: FIN}
+  - {symbol: GS, sector: FIN}
+  - {symbol: MS, sector: FIN}
+  - {symbol: AXP, sector: FIN}
+  # ENERGY
+  - {symbol: XOM, sector: ENERGY}
+  - {symbol: CVX, sector: ENERGY}
+  - {symbol: COP, sector: ENERGY}
+  # INDUSTRIALS
+  - {symbol: CAT, sector: INDUSTRIALS}
+  - {symbol: GE, sector: INDUSTRIALS}
+  - {symbol: HON, sector: INDUSTRIALS}
+  - {symbol: UNP, sector: INDUSTRIALS}
+  - {symbol: RTX, sector: INDUSTRIALS}
+  - {symbol: BA, sector: INDUSTRIALS}
+  - {symbol: DE, sector: INDUSTRIALS}
+  # UTILITIES
+  - {symbol: NEE, sector: UTILITIES}
+  # MATERIALS
+  - {symbol: LIN, sector: MATERIALS}

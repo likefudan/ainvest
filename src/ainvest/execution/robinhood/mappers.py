@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 from pydantic import ValidationError
 
@@ -68,6 +68,9 @@ from ainvest.execution.robinhood.read_models import (
     TradabilityState,
     TwentyFourSevenTradability,
     UntrustedDisplayText,
+    WatchlistItemsRead,
+    WatchlistsRead,
+    WatchlistSummaryRead,
 )
 from ainvest.schemas.common import (
     DECIMAL_STRING_PATTERN,
@@ -413,16 +416,18 @@ def map_equity_tradability(
                     extended_hours_fractional_tradability=_strict_bool(
                         row, "extended_hours_fractional_tradability"
                     ),
-                    all_day_tradability=_optional_enum(
-                        row.get("all_day_tradability"), AllDayTradability
+                    all_day_tradability=_optional_session_enum(
+                        row.get("all_day_tradability"), AllDayTradability, "all_day_tradability"
                     ),
-                    twenty_four_seven_tradability=_optional_enum(
+                    twenty_four_seven_tradability=_optional_session_enum(
                         row.get("twenty_four_seven_tradability"),
                         TwentyFourSevenTradability,
+                        "twenty_four_seven_tradability",
                     ),
-                    short_selling_tradability=_optional_enum(
+                    short_selling_tradability=_optional_session_enum(
                         row.get("short_selling_tradability"),
                         ShortSellingTradability,
+                        "short_selling_tradability",
                     ),
                     internal_halt_reason=_optional_untrusted(
                         row.get("internal_halt_reason"),
@@ -960,6 +965,80 @@ def map_instrument_search(
     return _boundary(build)
 
 
+_LIST_KEYS: Final = {"get_popular_watchlists": "lists", "get_watchlists": "watchlists"}
+#: Most list items one read may carry before it is treated as malformed.
+MAX_WATCHLIST_ITEMS: Final = 1_000
+
+
+def map_watchlists(result: GatewayReadResult, *, received_at: datetime | str) -> WatchlistsRead:
+    """List ids, names and sizes from either list read; descriptions are dropped."""
+
+    def build() -> WatchlistsRead:
+        key = _LIST_KEYS.get(result.capability)
+        if key is None:
+            raise RobinhoodMappingError(MappingErrorCode.WRONG_CAPABILITY)
+        data = _data(result, result.capability)
+        lists = tuple(
+            WatchlistSummaryRead(
+                list_id=_string(row, "id"),
+                name=_string(row, "display_name"),
+                item_count=_count(row.get("item_count")),
+            )
+            for row in map(_object, _nullable_sequence(data, key))
+        )
+        if len({item.list_id for item in lists}) != len(lists):
+            raise RobinhoodMappingError(MappingErrorCode.INCONSISTENT_DATA)
+        return WatchlistsRead(lists=lists, evidence=_evidence(result, received_at))
+
+    return _boundary(build)
+
+
+def map_watchlist_items(
+    result: GatewayReadResult, *, received_at: datetime | str, list_id: str
+) -> WatchlistItemsRead:
+    """Ticker symbols of ``object_type == "instrument"`` items, in list order.
+
+    Crypto, futures, indexes and anything else are counted in
+    ``dropped_items``. A symbol that is not a plain US ticker is dropped too.
+    """
+
+    def build() -> WatchlistItemsRead:
+        data = _data(result, "get_watchlist_items")
+        rows = _nullable_sequence(data, "items")
+        if len(rows) > MAX_WATCHLIST_ITEMS:
+            raise RobinhoodMappingError(MappingErrorCode.INVALID_SHAPE)
+        symbols: list[str] = []
+        dropped = 0
+        for row in map(_object, rows):
+            symbol = row.get("symbol")
+            if (
+                row.get("object_type") != "instrument"
+                or not isinstance(symbol, str)
+                or not _TICKER.fullmatch(symbol)
+            ):
+                dropped += 1
+                continue
+            if symbol not in symbols:
+                symbols.append(symbol)
+        return WatchlistItemsRead(
+            list_id=_plain_string(list_id),
+            symbols=tuple(symbols),
+            dropped_items=dropped,
+            evidence=_evidence(result, received_at),
+        )
+
+    return _boundary(build)
+
+
+_TICKER: Final = re.compile(r"[A-Z][A-Z0-9.]{0,9}")
+
+
+def _count(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise RobinhoodMappingError(MappingErrorCode.INVALID_VALUE)
+    return value
+
+
 def _data(result: GatewayReadResult, capability: str) -> Mapping[str, Any]:
     if result.capability != capability:
         raise RobinhoodMappingError(MappingErrorCode.WRONG_CAPABILITY)
@@ -1049,6 +1128,23 @@ def _optional_string(value: object) -> str | None:
 
 def _optional_enum(value: object, enum_type: type[Any]) -> Any:
     return None if value in (None, "") else enum_type(_plain_string(value))
+
+
+_SESSION_TRADABILITY_SHORT_FORMS: Final = frozenset({"tradable", "untradable"})
+
+
+def _optional_session_enum(value: object, enum_type: type[Any], field: str) -> Any:
+    """Map a session tradability value in either Robinhood spelling.
+
+    Older responses prefix the field name (``all_day_tradability_tradable``);
+    the 2026.12 surface sends the bare ``tradable`` / ``untradable``.
+    """
+    if value in (None, ""):
+        return None
+    text = _plain_string(value)
+    if text in _SESSION_TRADABILITY_SHORT_FORMS:
+        text = f"{field}_{text}"
+    return enum_type(text)
 
 
 def _strict_bool(data: Mapping[str, Any], key: str) -> bool:
@@ -1178,4 +1274,6 @@ __all__ = [
     "map_instrument_search",
     "map_open_equity_orders",
     "map_portfolio",
+    "map_watchlist_items",
+    "map_watchlists",
 ]

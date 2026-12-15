@@ -8,7 +8,7 @@ opens network connections, or submits orders.
 from __future__ import annotations
 
 import hashlib
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import ClassVar, Self
 
@@ -112,7 +112,9 @@ class MovingAverageStrategy:
             intent = SignalIntent.SELL
             reason = "SMA_FAST_CROSSED_BELOW_SLOW"
             strength = -self._strength(fast, slow)
-            target_weight = None
+            # Exit the whole position: the sizer needs an explicit target
+            # weight, and a SELL without one could never be sized.
+            target_weight = Decimal("0")
         else:
             intent = SignalIntent.HOLD
             reason = "SMA_NO_CROSS"
@@ -153,13 +155,7 @@ class MovingAverageStrategy:
         return Decimal(value)
 
     def _previous_fast_above(self, context: StrategyContext) -> bool | None:
-        state = context.strategy_state
-        if state is None:
-            return None
-        for item in state.entries:
-            if item.key == _STATE_KEY_FAST_ABOVE and item.kind is StrategyStateValueKind.BOOLEAN:
-                return bool(item.boolean_value)
-        return None
+        return previous_fast_above(context.strategy_state)
 
     def _next_state(
         self,
@@ -169,18 +165,7 @@ class MovingAverageStrategy:
     ) -> StrategyState | None:
         if fast_above is None:
             return context.strategy_state
-        return StrategyState(
-            strategy=self.name,
-            strategy_version=self.version,
-            updated_at=context.as_of,
-            entries=(
-                StrategyStateItem(
-                    key=_STATE_KEY_FAST_ABOVE,
-                    kind=StrategyStateValueKind.BOOLEAN,
-                    boolean_value=fast_above,
-                ),
-            ),
-        )
+        return relationship_state(fast_above=fast_above, as_of=context.as_of)
 
     def _signal(
         self,
@@ -240,3 +225,36 @@ class MovingAverageStrategy:
             return Decimal("0.01")
         quantized = gap.quantize(Decimal("0.0001"))
         return quantized if quantized > 0 else Decimal("0.0001")
+
+
+def previous_fast_above(state: StrategyState | None) -> bool | None:
+    """The fast-above-slow relationship recorded in ``state``, if any."""
+
+    if state is None:
+        return None
+    for item in state.entries:
+        if item.key == _STATE_KEY_FAST_ABOVE and item.kind is StrategyStateValueKind.BOOLEAN:
+            return bool(item.boolean_value)
+    return None
+
+
+def relationship_state(*, fast_above: bool, as_of: datetime) -> StrategyState:
+    """Strategy state recording one fast/slow relationship.
+
+    The strategy itself returns this as ``next_state``; the daily screen also
+    uses it to warm-start a symbol from completed daily bars, so the first
+    evaluation of a newly discovered symbol can act on a cross.
+    """
+
+    return StrategyState(
+        strategy=MovingAverageStrategy.name,
+        strategy_version=MovingAverageStrategy.version,
+        updated_at=as_of,
+        entries=(
+            StrategyStateItem(
+                key=_STATE_KEY_FAST_ABOVE,
+                kind=StrategyStateValueKind.BOOLEAN,
+                boolean_value=fast_above,
+            ),
+        ),
+    )

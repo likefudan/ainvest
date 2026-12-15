@@ -227,6 +227,8 @@ def test_console_scripts_are_narrow_and_additive(
         "ainvest-paper-flow": "ainvest.orchestrator.cli:main",
         "ainvest-gate3-rehearsal": "ainvest.orchestrator.gate3_rehearsal:main",
         "ainvest-gate4-rehearsal": "ainvest.orchestrator.gate4_rehearsal:main",
+        "ainvest-daily-paper": "ainvest.orchestrator.daily_paper:main",
+        "ainvest-universe": "ainvest.orchestrator.universe_tool:main",
         "ainvest-instrument-reference": (
             "ainvest.execution.robinhood.instrument_reference_tool:main"
         ),
@@ -430,7 +432,7 @@ def test_the_mcp_sdk_is_required_only_by_the_reviewed_gateway(
     assert requiring == {RH_MCP_DISTRIBUTION}
     assert locked_packages[RH_MCP_DISTRIBUTION]["metadata"]["requires-dist"] == [
         {"name": "httpx2", "specifier": ">=2.5.0,<3.0.0"},
-        {"name": "mcp", "specifier": ">=2.0.0,<3.0.0"},
+        {"name": "mcp", "specifier": ">=2.2.0,<3.0.0"},
     ]
 
 

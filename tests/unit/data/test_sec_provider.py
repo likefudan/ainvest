@@ -349,3 +349,25 @@ def test_runtime_contact_missing_or_denied_fails_before_any_request(
         )
     assert caught.value.reason_code == "SEC_CONTACT_MISSING"
     assert "example.invalid" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("accepted", "filed"),
+    [
+        ("2026-05-01T22:03:00Z", "2026-05-04"),  # Friday after the cutoff -> Monday
+        ("2026-05-01T23:30:00Z", "2026-05-02"),  # after the cutoff -> next day
+        ("2026-05-02T02:00:00Z", "2026-05-01"),  # evening in New York, next day in UTC
+    ],
+)
+def test_after_hours_acceptance_matches_next_business_day_filed(accepted: str, filed: str) -> None:
+    company, facts = documents()
+    company["filings"]["recent"]["acceptanceDateTime"][1] = accepted
+    facts["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"][0]["filed"] = filed
+    adapter(company, facts)
+
+
+def test_filed_before_acceptance_is_rejected() -> None:
+    company, facts = documents()
+    facts["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"][0]["filed"] = "2026-04-29"
+    with pytest.raises(DataSchemaError):
+        adapter(company, facts)

@@ -2,6 +2,7 @@
   "data": {
     "results": [
       {
+        "symbol": "AAPL",
         "quote": {
           "symbol": "AAPL",
           "last_trade_price": "210.10",

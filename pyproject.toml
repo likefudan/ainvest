@@ -58,7 +58,7 @@ broker = [
     # ainvest still does not depend on or import the MCP SDK. `mcp` and
     # `httpx2` arrive only as rh-mcp's own private transitive dependencies;
     # no `ainvest.*` module imports either, which is asserted by test.
-    "rh-mcp @ https://github.com/likefudan/rh-mcp/releases/download/v0.4.4/rh_mcp-0.4.4-py3-none-any.whl#sha256=357851cefd2d181cf45ddcfd07b8b0b166c62c110f0df6647bf2ae09a5680c13",
+    "rh-mcp @ https://github.com/likefudan/rh-mcp/releases/download/v0.5.0/rh_mcp-0.5.0-py3-none-any.whl#sha256=cb4319497d1293832c7a66f3ab0079a995b3ba944afac6bdd64994cfdc45779a",
 ]
 observability = [
     "opentelemetry-api>=1.32,<2",
@@ -102,6 +102,8 @@ ainvest-robinhood-read = "ainvest.execution.robinhood.cli:main"
 ainvest-robinhood-account = "ainvest.orchestrator.robinhood_account_provisioning:main"
 ainvest-instrument-reference = "ainvest.execution.robinhood.instrument_reference_tool:main"
 ainvest-gate4-rehearsal = "ainvest.orchestrator.gate4_rehearsal:main"
+ainvest-daily-paper = "ainvest.orchestrator.daily_paper:main"
+ainvest-universe = "ainvest.orchestrator.universe_tool:main"
 ainvest-telegram-provision = "ainvest.approval.telegram_provisioning:main"
 ainvest-telegram-read = "ainvest.orchestrator.telegram_queries:main"
 ainvest-gate3-rehearsal = "ainvest.orchestrator.gate3_rehearsal:main"

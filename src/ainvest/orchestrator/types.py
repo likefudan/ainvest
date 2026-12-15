@@ -10,6 +10,9 @@ from typing import Any
 
 from ainvest.audit.envelope import AuditEventEnvelope
 from ainvest.execution.state_machine import OrderLifecycleState
+from ainvest.schemas.broker import BrokerFill
+from ainvest.schemas.orders import OrderProposal
+from ainvest.schemas.strategy import StrategyState
 
 # Weekday regular session (11:00 America/New_York) — aligned with risk fixtures.
 DEFAULT_AS_OF = datetime(2026, 7, 23, 15, 0, 0, tzinfo=UTC)
@@ -43,6 +46,8 @@ class PaperFlowTerminal(StrEnum):
     SUBMIT_UNKNOWN = "SUBMIT_UNKNOWN"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
     FILLED = "FILLED"
+    NO_TRADE = "NO_TRADE"
+    """The strategies selected nothing to trade (e.g. HOLD); not a failure."""
     FAILED = "FAILED"
 
 
@@ -77,6 +82,9 @@ class PaperFlowResult:
     filled_quantity: Decimal = Decimal("0")
     conservation_ok: bool | None = None
     error: str | None = None
+    proposal: OrderProposal | None = None
+    next_strategy_state: StrategyState | None = None
+    fills: tuple[BrokerFill, ...] = ()
 
 
 __all__ = [
