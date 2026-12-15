@@ -81,6 +81,99 @@ security add-generic-password -U -s ainvest-anthropic-api-key -a ainvest -w
 security add-generic-password -U -s ainvest-sec-contact -a ainvest -w
 ```
 
+## Daily discovery (owner decision 2026-12-14)
+
+The owner's goal is an agent that finds trading opportunities by itself. Step
+one is a fixed, reviewed **universe** that is screened every run; approval
+moves from one symbol at a time to one batch review (every 90 days, the
+reference staleness limit). No safety gate changes: a symbol is tradeable
+only when it is a reviewed reference row **and** on the risk allowlist, and
+every proof, research, strategy and risk check still applies. ETFs stay
+refused.
+
+Each run (`orchestrator/discovery.py`):
+
+1. One `get_equity_historicals` read (75 symbols per call) covers the
+   universe, the watchlist and every holding.
+2. A deterministic screen (no model): last close at least `min_price`,
+   20-session average dollar volume at least `min_avg_dollar_volume`, then the
+   SMA 20/50 relationship on the last two completed sessions.
+3. Research list = watchlist + holdings whose relationship moved away from
+   their stored strategy state (only then can a SELL fire) + at most
+   `max_candidates` universe names that **just crossed up** (strongest
+   20-session momentum first). Names within `near_cross_pct` below are only
+   reported. Quiet holdings are still proved and valued, not researched.
+4. A new candidate's strategy state is warm-started from the bars (the
+   relationship one session earlier), so the cross that selected it can
+   produce a BUY today. Holdings and watchlist names keep their stored state.
+
+The report's `discovery` block lists screened/eligible counts, exclusions,
+candidates with their metrics, and the near-cross watch list; each symbol line
+has a `reason` (`watchlist`, `candidate`, `holding`).
+
+Cost: research is about USD 0.15 per symbol (worst-case gate 0.42), so
+`max_candidates: 3` stays inside the USD 20 monthly budget; days without a
+fresh cross cost nothing beyond the watchlist.
+
+### Robinhood lists and the pending queue (owner decision 2026-12-15)
+
+The owner chose to let Robinhood lists suggest names as well. `lists:` in
+`daily-paper.yaml` names curated lists (`get_popular_watchlists`, e.g.
+"Daily Movers", "100 Most Popular") or the owner's own and followed lists
+(`get_watchlists`), matched exactly. This added three reads to ainvest's read
+projection (now 14): `get_popular_watchlists`, `get_watchlists`,
+`get_watchlist_items`, all `mutates=false` and allowed by the pinned rh-mcp
+manifest. Only ids, names, sizes and instrument tickers are kept; list
+descriptions are dropped, crypto/futures/index items are counted and dropped.
+
+Each run, names on those lists that are **not** in the universe (at most 150)
+are screened with the same filters. A name with a fresh cross up or a near
+cross is added to `pending-candidates.json` in the state directory (0600):
+first/last seen, times seen, which lists, setup and metrics. Nothing from a
+list is researched, proved or traded. Entries not seen for 14 days drop out;
+rejected names stay out for 30 days. A failing list read is reported as
+`discovery.lists.error` and the run goes on.
+
+```sh
+ainvest-universe pending --state-dir ~/Library/Application\ Support/ainvest/daily-paper
+ainvest-universe accept --state-dir ... --universe ~/.config/ainvest/review/universe.yaml \
+  --symbol NVDA=TECH          # appends to the universe file, keeps comments
+ainvest-universe reject --state-dir ... --symbol XYZ
+```
+
+An accepted name becomes tradeable only after the batch review below
+(`resolve`, `draft`, `approve`, `apply`), so from the next run at the earliest.
+
+### Batch review of the universe
+
+Start from `config/universe.example.yaml` (64 large US companies with sector
+labels) and, on the Mac:
+
+```sh
+cd ~/.config/ainvest && mkdir -p review && cd review
+curl -sO https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqlisted.txt
+curl -sO https://www.nasdaqtrader.com/dynamic/SymDir/otherlisted.txt
+curl -s -A "$(security find-generic-password -s ainvest-sec-contact -w)" \
+  -o company_tickers.json https://www.sec.gov/files/company_tickers.json
+ainvest-universe resolve --universe universe.yaml --sec-tickers company_tickers.json --out ids.yaml
+ainvest-universe draft --universe universe.yaml --ids ids.yaml \
+  --nasdaq-listed nasdaqlisted.txt --other-listed otherlisted.txt \
+  --current ../instrument-reference.yaml --out reference.draft.yaml
+# review reference.draft.yaml, then:
+ainvest-instrument-reference approve --draft reference.draft.yaml \
+  --reviewer Ke-Li --version 2026-12-14.2 --out instrument-reference.yaml
+ainvest-universe apply --table instrument-reference.yaml --ids ids.yaml \
+  --daily-config ../daily-paper.yaml --risk-config ../risk-rules.yaml --out-dir new
+# then move instrument-reference.yaml, new/daily-paper.yaml, new/risk-rules.yaml
+# into ~/.config/ainvest/ (they are written 0600 and never overwrite).
+```
+
+`resolve` is the only step that reads Robinhood (`search`, exact symbol);
+`apply` builds the daily-paper `universe` and the risk `allowlist` from the
+**approved** table only, keeps every other risk limit, and refuses if a
+watchlist symbol would fall off the allowlist. Rows default to fractional
+quantities (`--whole-shares` to opt out), as the owner chose for AAPL.
+
 ## Install
 
 ```sh

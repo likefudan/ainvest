@@ -43,7 +43,7 @@ def test_audit_classes_have_the_reviewed_sizes() -> None:
     assert len(pins.DENIED_TRADING_CAPABILITIES) == 23
     assert len(pins.APPROVED_NON_TRADING_MUTATIONS) == 11
     assert len(DENIED_OTHER) == 35
-    assert len(PROJECTION) == 11
+    assert len(PROJECTION) == 14
     assert PROJECTION <= pins.MANIFEST_READ_CAPABILITIES
     assert PROJECTION.isdisjoint(UNREACHABLE)
 

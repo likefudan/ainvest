@@ -857,6 +857,38 @@ class InstrumentSearchRead(DomainModel):
         return self
 
 
+#: List names are provider text: kept only as a bounded, single-line label the
+#: operator's config is matched against exactly; never shown to a model.
+ListName = Annotated[
+    str,
+    StringConstraints(pattern=r"^[^\x00-\x1f\x7f]{1,80}$", min_length=1, max_length=80),
+]
+
+
+class WatchlistSummaryRead(DomainModel):
+    list_id: InstrumentId
+    name: ListName
+    item_count: Annotated[int, Field(ge=0, le=100_000)]
+
+
+class WatchlistsRead(DomainModel):
+    """Curated (``get_popular_watchlists``) or own/followed (``get_watchlists``) lists."""
+
+    schema_version: SchemaVersion = SCHEMA_VERSION_V1
+    lists: tuple[WatchlistSummaryRead, ...]
+    evidence: RobinhoodReadEvidence
+
+
+class WatchlistItemsRead(DomainModel):
+    """US stock/ETF symbols on one list; other asset kinds are counted and dropped."""
+
+    schema_version: SchemaVersion = SCHEMA_VERSION_V1
+    list_id: InstrumentId
+    symbols: tuple[Symbol, ...]
+    dropped_items: Annotated[int, Field(ge=0)] = 0
+    evidence: RobinhoodReadEvidence
+
+
 __all__ = [
     "CLOSED_ORDER_STATES",
     "OPEN_ORDER_STATES",
@@ -916,4 +948,7 @@ __all__ = [
     "TradabilityState",
     "TwentyFourSevenTradability",
     "UntrustedDisplayText",
+    "WatchlistItemsRead",
+    "WatchlistSummaryRead",
+    "WatchlistsRead",
 ]

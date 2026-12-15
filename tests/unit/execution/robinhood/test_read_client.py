@@ -161,7 +161,7 @@ def test_read_projection_is_a_strict_subset_of_the_36_and_touches_no_mutation() 
     projection = {member.value for member in ReadCapability}
 
     assert projection < MANIFEST_READ_CAPABILITIES
-    assert len(projection) == 11
+    assert len(projection) == 14
     assert projection.isdisjoint(APPROVED_NON_TRADING_MUTATIONS)
     assert projection.isdisjoint(DENIED_TRADING_CAPABILITIES)
     assert projection.isdisjoint(DENIED_ALERT_MUTATIONS)
@@ -294,8 +294,10 @@ def test_manifest_count_drift_fails_closed(
 def test_capability_moved_between_dispositions_fails_closed() -> None:
     """Entry count stays 73, so only the name sets can catch this."""
     listing = manifest_capabilities(
-        reads=MANIFEST_READ_CAPABILITIES - {"get_watchlists"},
-        mutations=APPROVED_NON_TRADING_MUTATIONS | {"get_watchlists"},
+        # An allowed read ainvest does not project (get_watchlists is projected
+        # since 2026-12-14, so moving it trips the projection check first).
+        reads=MANIFEST_READ_CAPABILITIES - {"get_scans"},
+        mutations=APPROVED_NON_TRADING_MUTATIONS | {"get_scans"},
     )
 
     with pytest.raises(GatewayReadError) as caught:
@@ -528,6 +530,9 @@ def test_adapter_exposes_named_reads_and_no_generic_invoke() -> None:
         "read_financials",
         "read_search",
         "read_portfolio",
+        "read_popular_watchlists",
+        "read_watchlists",
+        "read_watchlist_items",
         "startup",
         "verify_startup",
     }

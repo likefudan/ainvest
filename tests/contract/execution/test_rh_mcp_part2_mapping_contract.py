@@ -94,6 +94,10 @@ def test_projection_expansion_is_exactly_one_reviewed_read() -> None:
         "get_portfolio",
         # P06-T2 Part 2 identity lookup, added 2026-12-12.
         "search",
+        # Daily discovery list sources, added 2026-12-14 (owner decision).
+        "get_popular_watchlists",
+        "get_watchlists",
+        "get_watchlist_items",
     }
 
     assert {capability.value for capability in pins.ReadCapability} == expected

@@ -15,8 +15,33 @@ opening_cash: "10000"
 # skipped when its worst case (about USD 0.42) would exceed what is left.
 monthly_research_budget_usd: "20"
 
-# At most 5 symbols. Each must also be on the risk allowlist and in the
-# reviewed instrument reference. cik enables SEC filings and fundamentals.
+# Researched every run (at most 5). Each must also be on the risk allowlist
+# and in the reviewed instrument reference. cik enables SEC filings and
+# fundamentals. Optional when a universe is set.
 watchlist:
   - symbol: AAPL
     cik: "320193"
+
+# Daily discovery (optional, at most 100 symbols): screened every run from
+# one batch of daily bars, with no model cost. Only symbols whose SMA 20 just
+# crossed above SMA 50 are researched (strongest first, at most
+# discovery.max_candidates), plus holdings whose relationship turned.
+# Generate this list, the reference rows and the allowlist together with
+# `ainvest-universe apply` (see docs/runbooks/daily-paper.md).
+# universe:
+#   - symbol: MSFT
+#     cik: "789019"
+# discovery:
+#   max_candidates: 3            # new names researched per day (0-5)
+#   min_price: "5"               # USD, last completed close
+#   min_avg_dollar_volume: "20000000"   # 20-session average, USD
+#   near_cross_pct: "1"          # report (not research) names this close below
+
+# Robinhood lists to scan (optional, at most 5, exact names): curated lists
+# from get_popular_watchlists or your own/followed lists from get_watchlists.
+# Names on them outside the universe are screened and, on a fresh or near
+# cross, put in the pending-approval queue (`ainvest-universe pending`). They
+# are never researched or traded until you accept them into the universe.
+# lists:
+#   - Daily Movers
+#   - 100 Most Popular

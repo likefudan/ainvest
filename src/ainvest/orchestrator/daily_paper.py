@@ -38,10 +38,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Annotated, Any, Final, Literal, Protocol
+from typing import Annotated, Any, Final, Literal, Protocol, Self
 from zoneinfo import ZoneInfo
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, model_validator
 
 from ainvest.agents.research_agent import (
     RESEARCH_MODEL_ID,
@@ -70,9 +70,15 @@ from ainvest.execution.robinhood.mappers import (
     map_equity_historicals,
     map_equity_price_books,
     map_equity_quotes,
+    map_watchlist_items,
+    map_watchlists,
 )
 from ainvest.execution.robinhood.read_client import GatewayReadResult
-from ainvest.execution.robinhood.read_models import HistoricalBounds, HistoricalInterval
+from ainvest.execution.robinhood.read_models import (
+    HistoricalBounds,
+    HistoricalInterval,
+    ListName,
+)
 from ainvest.orchestrator.daily_sources import (
     HISTORY_SESSIONS,
     DailySourceError,
@@ -81,6 +87,13 @@ from ainvest.orchestrator.daily_sources import (
     map_daily_history,
     price_book,
     research_sources,
+)
+from ainvest.orchestrator.discovery import (
+    DiscoveryConfig,
+    ScreenResult,
+    batches,
+    screen,
+    warm_state,
 )
 from ainvest.orchestrator.gate4_rehearsal import MarketReadPort, promote_symbols
 from ainvest.orchestrator.paper_account import (
@@ -92,6 +105,13 @@ from ainvest.orchestrator.paper_account import (
     write_private,
 )
 from ainvest.orchestrator.paper_loop import PaperFlowConfig, run_paper_flow
+from ainvest.orchestrator.pending_candidates import (
+    PENDING_FILE,
+    PendingQueueError,
+    load_queue,
+    save_queue,
+    update_queue,
+)
 from ainvest.orchestrator.robinhood_promotion import (
     PROMOTION_SOURCE,
     PromotedQuote,
@@ -111,11 +131,19 @@ from ainvest.risk.config_file import load_risk_rule_config
 from ainvest.schemas.common import DomainModel, Provenance, Symbol
 from ainvest.schemas.market import MarketQuote
 from ainvest.schemas.portfolio import PortfolioSnapshot
-from ainvest.schemas.strategy import StrategyContext
+from ainvest.schemas.strategy import StrategyContext, StrategyState
 
 _ET: Final = ZoneInfo("America/New_York")
 MAX_WATCHLIST: Final = 5
+#: Screened symbols; with watchlist and holdings this stays within one or two
+#: historicals reads (75 symbols each).
+MAX_UNIVERSE: Final = 100
+MAX_LISTS: Final = 5
+#: Outside-universe names screened per run from Robinhood lists.
+MAX_LIST_SYMBOLS: Final = 150
 MAX_QUOTE_AGE_SECONDS: Final = 15
+#: Most symbols one price-book read accepts.
+PRICE_BOOK_BATCH: Final = 4
 RESEARCH_MAX_AGE_SECONDS: Final = 120
 KILL_SWITCH_FILE: Final = "KILL_SWITCH"
 #: Skip the opening half hour, when spreads are widest. The launchd job fires
@@ -149,10 +177,45 @@ class DailyPaperConfig(DomainModel):
     approval: Literal["paper_auto", "pending"]
     opening_cash: Annotated[Decimal, Field(gt=0, le=10_000_000)] = Decimal("10000")
     monthly_research_budget_usd: Annotated[Decimal, Field(gt=0, le=1000)] = Decimal("20")
-    watchlist: Annotated[tuple[WatchItem, ...], Field(min_length=1, max_length=MAX_WATCHLIST)]
+    #: Researched every run, whatever the screen says.
+    watchlist: Annotated[tuple[WatchItem, ...], Field(max_length=MAX_WATCHLIST)] = ()
+    #: Screened every run; only today's strongest setups are researched.
+    universe: Annotated[tuple[WatchItem, ...], Field(max_length=MAX_UNIVERSE)] = ()
+    discovery: DiscoveryConfig = DiscoveryConfig()
+    #: Robinhood lists (curated, or the owner's own) matched by exact name.
+    #: Their names outside the universe only feed the pending-approval queue.
+    lists: Annotated[tuple[ListName, ...], Field(max_length=MAX_LISTS)] = ()
+
+    @model_validator(mode="after")
+    def _symbols_are_listed_once(self) -> Self:
+        if not self.watchlist and not self.universe:
+            raise ValueError("watchlist or universe is required")
+        for items in (self.watchlist, self.universe):
+            symbols = [item.symbol for item in items]
+            if len(symbols) != len(set(symbols)):
+                raise ValueError("duplicate symbol")
+        return self
+
+    def item_for(self, symbol: str) -> WatchItem:
+        for item in (*self.watchlist, *self.universe):
+            if item.symbol == symbol:
+                return item
+        return WatchItem(symbol=symbol)
 
 
 class DailyReadPort(MarketReadPort, Protocol):
+    async def read_popular_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+    async def read_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
     async def read_equity_historicals(
         self, arguments: Mapping[str, Any] | None = None
     ) -> GatewayReadResult: ...
@@ -177,6 +240,8 @@ class SymbolReport:
     research_flags: list[str] = field(default_factory=list)
     research_cost_usd: str | None = None
     research_id: str | None = None
+    #: Why this symbol was researched today: watchlist, candidate or holding.
+    reason: str | None = None
     signal: str | None = None
     terminal: str | None = None
     flow_error: str | None = None
@@ -193,6 +258,7 @@ class DailyReport:
     code: str | None = None
     approval: str | None = None
     kill_switch: bool = False
+    discovery: dict[str, Any] = field(default_factory=dict)
     symbols: list[SymbolReport] = field(default_factory=list)
     account: dict[str, str] = field(default_factory=dict)
 
@@ -205,6 +271,7 @@ class DailyReport:
                 "code": self.code,
                 "approval": self.approval,
                 "kill_switch": self.kill_switch,
+                "discovery": self.discovery,
                 "execution": "paper_only",
                 "symbols": [item.to_json() for item in self.symbols],
                 "account": self.account,
@@ -347,12 +414,66 @@ class DailyRunner:
         report.kill_switch = kill.is_active
 
         watch = [item.symbol for item in self.config.watchlist]
+        universe = [item.symbol for item in self.config.universe]
         held = [h.instrument.symbol for h in account.holdings]
-        symbols = list(dict.fromkeys([*watch, *held]))
-        promoted, proofs, _ = await self._promote(symbols)
-        for item in self.config.watchlist:
+
+        # --- Screen: one batch of completed daily bars, no model calls -----
+        sessions = completed_sessions("XNYS", before=today, count=HISTORY_SESSIONS)
+        known = {*watch, *held, *universe}
+        sources, lists_report = await self._list_symbols()
+        outside = [s for s in sources if s not in known][:MAX_LIST_SYMBOLS]
+        everything = list(dict.fromkeys([*watch, *held, *universe, *outside]))
+        reads = [
+            map_equity_historicals(
+                await self.client.read_equity_historicals(
+                    {
+                        "symbols": chunk,
+                        "start_time": history_window_start(sessions),
+                        "interval": HistoricalInterval.DAY.value,
+                        "bounds": HistoricalBounds.REGULAR.value,
+                        "adjustment_type": "split",
+                    }
+                ),
+                received_at=self.clock(),
+                expected_symbols=tuple(chunk),
+                expected_interval=HistoricalInterval.DAY,
+                expected_bounds=HistoricalBounds.REGULAR,
+            )
+            for chunk in batches(everything)
+        ]
+        history = {
+            symbol: read
+            for read, chunk in zip(reads, batches(everything), strict=True)
+            for symbol in chunk
+        }
+        screened = screen(
+            reads,
+            universe=universe,
+            always=watch,
+            held=held,
+            stored_states=account.strategy_states,
+            extra=outside,
+            sessions=sessions,
+            config=self.config.discovery,
+        )
+        report.discovery = screened.summary(universe=len(universe))
+        if self.config.lists:
+            report.discovery["lists"] = {**lists_report, "outside_universe": len(outside)}
+            report.discovery.update(
+                self._queue_pending(screened, sources, outside, universe, today)
+            )
+        reasons = {
+            **{s: "candidate" for s in screened.candidates},
+            **{s: "holding" for s in screened.holdings_triggered},
+            **{s: "watchlist" for s in watch},
+        }
+        focus = list(dict.fromkeys([*watch, *screened.holdings_triggered, *screened.candidates]))
+
+        # --- Proofs for today's research list and every holding -------------
+        promoted, proofs, _ = await self._promote(list(dict.fromkeys([*focus, *held])))
+        for symbol in focus:
             report.symbols.append(
-                SymbolReport(symbol=item.symbol, proofs=proofs.get(item.symbol, {}))
+                SymbolReport(symbol=symbol, proofs=proofs.get(symbol, {}), reason=reasons[symbol])
             )
         if any(symbol not in promoted for symbol in held):
             # A holding we cannot value would corrupt every risk input.
@@ -360,44 +481,33 @@ class DailyRunner:
             report.account = _account_summary(account, None)
             return report
 
-        sessions = completed_sessions("XNYS", before=today, count=HISTORY_SESSIONS)
-        history = map_equity_historicals(
-            await self.client.read_equity_historicals(
-                {
-                    "symbols": watch,
-                    "start_time": history_window_start(sessions),
-                    "interval": HistoricalInterval.DAY.value,
-                    "bounds": HistoricalBounds.REGULAR.value,
-                    "adjustment_type": "split",
-                }
-            ),
-            received_at=self.clock(),
-            expected_symbols=tuple(watch),
-            expected_interval=HistoricalInterval.DAY,
-            expected_bounds=HistoricalBounds.REGULAR,
-        )
-        books = map_equity_price_books(
-            await self.client.read_equity_price_book({"symbols": watch}),
-            received_at=self.clock(),
-            expected_symbols=tuple(watch),
-        )
+        books: dict[str, Any] = {}
+        for chunk in batches([s for s in focus if s in promoted], PRICE_BOOK_BATCH):
+            read = map_equity_price_books(
+                await self.client.read_equity_price_book({"symbols": chunk}),
+                received_at=self.clock(),
+                expected_symbols=tuple(chunk),
+            )
+            books.update(dict.fromkeys(chunk, read))
 
-        for item, line in zip(self.config.watchlist, report.symbols, strict=True):
-            target = promoted.get(item.symbol)
+        for line in report.symbols:
+            symbol = line.symbol
+            target = promoted.get(symbol)
             if target is None:
                 line.stage, line.code = "proofs", "target_not_promoted"
                 continue
             try:
                 account = await self._symbol(
-                    item,
+                    self.config.item_for(symbol),
                     line,
                     target=target,
                     account=account,
-                    history=history,
-                    books=books,
+                    history=history[symbol],
+                    books=books[symbol],
                     sessions=sessions,
                     today=today,
                     kill=kill,
+                    state=self._state_for(symbol, account, screened, held),
                 )
             except (PromotionError, PaperAccountError, DailySourceError) as exc:
                 line.code = str(getattr(exc, "code", exc))
@@ -429,6 +539,89 @@ class DailyRunner:
         report.account = _account_summary(account, snapshot)
         report.status = "ok"
         return report
+
+    async def _list_symbols(self) -> tuple[dict[str, list[str]], dict[str, Any]]:
+        """Symbols on the configured Robinhood lists, with the lists naming each.
+
+        A failing list read never stops the run: discovery from lists is a
+        suggestion source, so the error is reported and the run goes on.
+        """
+
+        sources: dict[str, list[str]] = {}
+        if not self.config.lists:
+            return sources, {}
+        report: dict[str, Any] = {"matched": [], "missing": []}
+        try:
+            found: dict[str, str] = {}
+            for read in (self.client.read_popular_watchlists, self.client.read_watchlists):
+                for item in map_watchlists(await read({}), received_at=self.clock()).lists:
+                    found.setdefault(item.name, item.list_id)
+            for name in self.config.lists:
+                list_id = found.get(name)
+                if list_id is None:
+                    report["missing"].append(name)
+                    continue
+                items = map_watchlist_items(
+                    await self.client.read_watchlist_items({"list_id": list_id}),
+                    received_at=self.clock(),
+                    list_id=list_id,
+                )
+                report["matched"].append(name)
+                for symbol in items.symbols:
+                    sources.setdefault(symbol, []).append(name)
+        except RobinhoodMappingError as exc:
+            report["error"] = f"mapping_{exc.code.value}"
+        except GatewayReadError as exc:
+            report["error"] = f"gateway_{exc.code.value}"
+        report["symbols"] = len(sources)
+        return sources, report
+
+    def _queue_pending(
+        self,
+        screened: ScreenResult,
+        sources: Mapping[str, Sequence[str]],
+        outside: Sequence[str],
+        universe: Sequence[str],
+        today: date,
+    ) -> dict[str, Any]:
+        path = self.state_dir / PENDING_FILE
+        try:
+            queue = load_queue(path)
+        except PendingQueueError as exc:
+            return {"pending_error": exc.code}
+        queue, added = update_queue(
+            queue,
+            today=today,
+            rows=screened.rows,
+            sources=sources,
+            outside=outside,
+            universe=universe,
+        )
+        save_queue(path, queue)
+        return {"pending_added": added, "pending_total": len(queue.entries)}
+
+    def _state_for(
+        self,
+        symbol: str,
+        account: PaperAccountState,
+        screened: ScreenResult,
+        held: Sequence[str],
+    ) -> StrategyState | None:
+        """Strategy state to evaluate ``symbol`` with today.
+
+        Holdings and watchlist symbols keep their stored state (so an exit
+        missed on a failed day is still caught), warm-started from the bars
+        when there is none. A new candidate is always warm-started from the
+        bars: an old stored relationship could hide the cross that selected it.
+        """
+
+        stored = account.strategy_states.get(symbol)
+        keep = symbol in held or any(item.symbol == symbol for item in self.config.watchlist)
+        if keep and stored is not None:
+            return stored
+        return warm_state(screened.rows.get(symbol), as_of=self.clock()) or (
+            stored if keep else None
+        )
 
     async def _promote(
         self, symbols: Sequence[str]
@@ -472,6 +665,7 @@ class DailyRunner:
         sessions: Sequence[date],
         today: date,
         kill: KillSwitchSnapshot,
+        state: StrategyState | None,
     ) -> PaperAccountState:
         symbol = item.symbol
         held = [h.instrument.symbol for h in account.holdings]
@@ -591,7 +785,7 @@ class DailyRunner:
                 as_of=flow_as_of,
                 research=packet,
                 portfolio=portfolio,
-                strategy_state=account.strategy_states.get(symbol),
+                strategy_state=state,
             ),
             quote=target.quote,
             portfolio=portfolio,

@@ -67,7 +67,7 @@ def history_window_start(sessions: Sequence[date]) -> str:
     return f"{sessions[0].isoformat()}T00:00:00Z"
 
 
-def _session_day(begins_at: datetime) -> date:
+def session_day(begins_at: datetime) -> date:
     """Session date of a daily bar.
 
     Robinhood stamps day bars at midnight UTC of the session date
@@ -102,7 +102,7 @@ def map_daily_history(
     wanted = set(sessions)
     by_day: dict[date, list[datetime]] = {}
     for bar in series[0].bars:
-        day = _session_day(bar.begins_at)
+        day = session_day(bar.begins_at)
         if day in wanted:
             by_day.setdefault(day, []).append(bar.begins_at)
     if set(by_day) != wanted or any(len(starts) != 1 for starts in by_day.values()):
@@ -264,4 +264,5 @@ __all__ = [
     "map_daily_history",
     "price_book",
     "research_sources",
+    "session_day",
 ]

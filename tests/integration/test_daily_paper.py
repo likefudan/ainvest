@@ -62,10 +62,18 @@ class _Client:
     # Robinhood stamps day bars at midnight UTC of the session date.
     bar_time = "T00:00:00Z"
 
-    def __init__(self, *, now: str, rising: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        now: str,
+        rising: bool = True,
+        closes: Mapping[str, list[Decimal]] | None = None,
+    ) -> None:
         self.now = ensure_utc(now)
         self.rising = rising
+        self.closes = closes
         self.calls: list[str] = []
+        self.history_symbols: list[list[str]] = []
 
     def _stamp(self, seconds: int) -> str:
         return (self.now - timedelta(seconds=seconds)).isoformat().replace("+00:00", "Z")
@@ -120,6 +128,42 @@ class _Client:
         }
         return self._result("search", raw, "7")
 
+    async def read_popular_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        lists = [
+            {"id": "list-movers-01", "display_name": "Daily Movers", "item_count": 3},
+            {"id": "list-popular-01", "display_name": "100 Most Popular", "item_count": 1},
+        ]
+        return self._result("get_popular_watchlists", {"data": {"lists": lists}}, "a")
+
+    async def read_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        lists = [{"id": "list-mine-01", "display_name": "Mine", "owner_type": "custom",
+                  "item_count": 1, "description": "provider prose is dropped"}]  # fmt: skip
+        return self._result("get_watchlists", {"data": {"watchlists": lists}}, "b")
+
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        assert arguments is not None
+        items = {
+            "list-movers-01": [
+                {"object_id": "o1", "object_type": "instrument", "symbol": "NVDA"},
+                {"object_id": "o2", "object_type": "instrument", "symbol": "AAPL"},
+                {"object_id": "o3", "object_type": "currency_pair", "symbol": "BTC-USD"},
+            ],
+            "list-mine-01": [
+                {"object_id": "o4", "object_type": "instrument", "symbol": "QUIET"},
+            ],
+        }[arguments["list_id"]]
+        return self._result(
+            "get_watchlist_items",
+            {"data": {"items": items, "has_futures_contracts": False}},
+            "c",
+        )
+
     async def read_equity_price_book(
         self, arguments: Mapping[str, Any] | None = None
     ) -> GatewayReadResult:
@@ -132,11 +176,38 @@ class _Client:
         self, arguments: Mapping[str, Any] | None = None
     ) -> GatewayReadResult:
         assert arguments is not None and arguments["interval"] == "day"
+        self.history_symbols.append(list(arguments["symbols"]))
         sessions = completed_sessions("XNYS", before=self.now.date(), count=70)
+        if self.closes is None:
+            closes = {
+                "AAPL": [
+                    Decimal("150") + (Decimal(i) if self.rising else Decimal(70 - i))
+                    for i in range(70)
+                ]
+            }
+        else:
+            closes = dict(self.closes)
+        results = [
+            {
+                "symbol": symbol,
+                "interval": "day",
+                "bounds": "regular",
+                "bars": self._bars(sessions, closes[symbol]),
+            }
+            for symbol in arguments["symbols"]
+            if symbol in closes
+        ]
+        raw = {
+            "data": {
+                "results": results,
+                "not_found": [s for s in arguments["symbols"] if s not in closes],
+            }
+        }
+        return self._result("get_equity_historicals", raw, "9")
+
+    def _bars(self, sessions: Any, closes: list[Decimal]) -> list[dict[str, Any]]:
         bars = []
-        for index, day in enumerate(sessions):
-            step = Decimal(index) if self.rising else Decimal(70 - index)
-            close = Decimal("150") + step
+        for day, close in zip(sessions, closes, strict=True):
             bars.append(
                 {
                     "begins_at": f"{day.isoformat()}{self.bar_time}",
@@ -144,7 +215,7 @@ class _Client:
                     "close_price": str(close),
                     "high_price": str(close + 1),
                     "low_price": str(close - 1),
-                    "volume": 1000,
+                    "volume": 1_000_000,
                     "session": "reg",
                     "interpolated": False,
                 }
@@ -162,14 +233,7 @@ class _Client:
                 "interpolated": False,
             }
         )
-        raw = {
-            "data": {
-                "results": [
-                    {"symbol": "AAPL", "interval": "day", "bounds": "regular", "bars": bars}
-                ]
-            }
-        }
-        return self._result("get_equity_historicals", raw, "9")
+        return bars
 
 
 async def _model(context: AgentContext) -> ModelReply:
@@ -299,7 +363,9 @@ def test_first_day_initialises_strategy_and_is_idempotent(tmp_path: Path) -> Non
     line = report["symbols"][0]
     assert line["research_status"] in ("complete", "partial"), line
     assert line["terminal"] == "NO_TRADE" and "flow_error" not in line
-    assert "SMA_RELATIONSHIP_INITIALIZED" in line["signal"]
+    # Warm-started from the daily bars: the steady rise has no fresh cross.
+    assert "SMA_NO_CROSS" in line["signal"]
+    assert line["reason"] == "watchlist"
     account = load_account(tmp_path / ACCOUNT_FILE)
     assert account is not None and "AAPL" in account.strategy_states
     assert account.cash == Decimal("10000") and account.last_run_date == date(2026, 8, 10)
@@ -570,3 +636,169 @@ def test_cli_accepts_day_bars_stamped_at_the_open(
     )
     out = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert out["status"] == "ok" and out["symbols"][0]["research_status"]
+
+
+def _cross_up_closes() -> list[Decimal]:
+    """Falls for 69 sessions, then one close lifts SMA 20 over SMA 50."""
+
+    from ainvest.orchestrator.discovery import DiscoveryConfig, Setup, score
+
+    falling = [Decimal("220") - Decimal(i) / 2 for i in range(69)]
+    for jump in range(1, 400):
+        closes = [*falling, falling[-1] + Decimal(jump)]
+        row = score("AAPL", closes[-60:], [Decimal(10**6)] * 60, DiscoveryConfig())
+        if row.setup is Setup.CROSS_UP:
+            return closes
+    raise AssertionError("no cross found")
+
+
+def _discovery_run(
+    state_dir: Path,
+    *,
+    now: str,
+    closes: Mapping[str, list[Decimal]],
+    lists: tuple[str, ...] = (),
+) -> Any:
+    client = _Client(now=now, closes=closes)
+    runner = DailyRunner(
+        client=client,
+        account_number=ACCOUNT,
+        config=DailyPaperConfig.model_validate(
+            {
+                "approval": "paper_auto",
+                "universe": [{"symbol": s} for s in ("MSFT", "AAPL", "XOM")],
+                "discovery": {"max_candidates": 2},
+                "lists": list(lists),
+            }
+        ),
+        risk_config=_risk(),
+        reference=_reference(),
+        state_dir=state_dir,
+        model=_model,
+        sec_capture=lambda item, target: None,
+        clock=lambda: client.now,
+        calendar=FakeMarketCalendar(),
+    )
+    report = json.loads(asyncio.run(runner.run()).to_json())
+    return report, client
+
+
+@pytest.mark.integration
+def test_universe_screen_researches_only_a_fresh_cross_and_buys_on_first_sight(
+    tmp_path: Path,
+) -> None:
+    rising = [Decimal("100") + Decimal(i) for i in range(70)]
+    report, client = _discovery_run(
+        tmp_path,
+        now="2026-08-10T15:00:05Z",
+        closes={"AAPL": _cross_up_closes(), "MSFT": rising},
+    )
+    assert report["status"] == "ok", report
+    found = report["discovery"]
+    assert [c["symbol"] for c in found["candidates"]] == ["AAPL"]
+    assert found["excluded"] == {"history_unavailable": 1}
+    assert found["setups"] == {"cross_up": 1, "above": 1}
+    # One batched historicals read for the whole universe.
+    assert client.history_symbols == [["MSFT", "AAPL", "XOM"]]
+    [line] = report["symbols"]
+    assert line["symbol"] == "AAPL" and line["reason"] == "candidate"
+    # Warm start: the very cross that selected it is acted on.
+    assert line["terminal"] == "FILLED", line
+    assert line["trade"]["side"] == "BUY"
+    account = load_account(tmp_path / ACCOUNT_FILE)
+    assert account is not None and [h.instrument.symbol for h in account.holdings] == ["AAPL"]
+
+    # Next day: the holding's relationship is unchanged, so nothing is
+    # researched (no model cost), but it is still promoted and valued.
+    calm = [*_cross_up_closes()[1:], _cross_up_closes()[-1] + 1]
+    quiet, _ = _discovery_run(tmp_path, now="2026-08-11T15:00:05Z", closes={"AAPL": calm})
+    assert quiet["status"] == "ok", quiet
+    assert quiet["symbols"] == []
+    assert quiet["discovery"]["holdings_quiet"] == ["AAPL"]
+    assert "equity" in quiet["account"]
+
+
+@pytest.mark.integration
+def test_held_symbol_crossing_down_is_researched_and_sold(tmp_path: Path) -> None:
+    _discovery_run(tmp_path, now="2026-08-10T15:00:05Z", closes={"AAPL": _cross_up_closes()})
+    falling = [Decimal("300") - Decimal(i) for i in range(70)]
+    report, _ = _discovery_run(tmp_path, now="2026-08-11T15:00:05Z", closes={"AAPL": falling})
+    assert report["discovery"]["holdings_triggered"] == ["AAPL"]
+    [line] = report["symbols"]
+    assert line["reason"] == "holding" and line["trade"]["side"] == "SELL", line
+
+
+def test_config_needs_watchlist_or_universe_and_no_duplicates() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        DailyPaperConfig.model_validate({"approval": "pending"})
+    with pytest.raises(ValidationError):
+        DailyPaperConfig.model_validate(
+            {"approval": "pending", "universe": [{"symbol": "A"}, {"symbol": "A"}]}
+        )
+
+
+@pytest.mark.integration
+def test_list_names_outside_the_universe_only_enter_the_pending_queue(tmp_path: Path) -> None:
+    from ainvest.orchestrator.pending_candidates import PENDING_FILE, load_queue
+
+    rising = [Decimal("100") + Decimal(i) for i in range(70)]
+    report, client = _discovery_run(
+        tmp_path,
+        now="2026-08-10T15:00:05Z",
+        closes={"AAPL": rising, "NVDA": _cross_up_closes(), "QUIET": rising},
+        lists=("Daily Movers", "Mine", "Gone"),
+    )
+    assert report["status"] == "ok", report
+    found = report["discovery"]
+    assert found["lists"]["matched"] == ["Daily Movers", "Mine"]
+    assert found["lists"]["missing"] == ["Gone"]
+    # AAPL is in the universe; NVDA and QUIET are outside it.
+    assert found["lists"]["outside_universe"] == 2
+    assert found["pending_added"] == ["NVDA"] and found["pending_total"] == 1
+    # Screened, never researched or promoted.
+    assert report["symbols"] == []
+    assert found["candidates"] == []
+    assert "get_equity_quotes" not in client.calls
+    queue = load_queue(tmp_path / PENDING_FILE)
+    [entry] = queue.entries
+    assert entry.symbol == "NVDA" and entry.lists == ("Daily Movers",)
+    assert entry.setup == "cross_up"
+    assert (tmp_path / PENDING_FILE).stat().st_mode & 0o077 == 0
+
+
+class _BrokenLists(_Client):
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        from ainvest.execution.robinhood.errors import GatewayReadError, GatewayReadErrorCode
+
+        raise GatewayReadError(GatewayReadErrorCode.NOT_READY)
+
+
+@pytest.mark.integration
+def test_a_failing_list_read_does_not_stop_the_run(tmp_path: Path) -> None:
+    client = _BrokenLists(now="2026-08-10T15:00:05Z")
+    runner = DailyRunner(
+        client=client,
+        account_number=ACCOUNT,
+        config=DailyPaperConfig.model_validate(
+            {
+                "approval": "paper_auto",
+                "watchlist": [{"symbol": "AAPL"}],
+                "lists": ["Daily Movers"],
+            }
+        ),
+        risk_config=_risk(),
+        reference=_reference(),
+        state_dir=tmp_path,
+        model=_model,
+        sec_capture=lambda item, target: None,
+        clock=lambda: client.now,
+        calendar=FakeMarketCalendar(),
+    )
+    report = json.loads(asyncio.run(runner.run()).to_json())
+    assert report["status"] == "ok"
+    assert report["discovery"]["lists"]["error"] == "gateway_not_ready"
+    assert report["symbols"][0]["research_status"]
