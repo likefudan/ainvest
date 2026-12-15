@@ -71,7 +71,7 @@ which are rare. Most days end in `HOLD`/`SMA_NO_CROSS`.
 | `~/.config/ainvest/staging.env`, `secrets/` | Read-account binding, as for the Gate 4 rehearsal |
 | Keychain `ainvest-anthropic-api-key` | Anthropic API key (research) |
 | Keychain `ainvest-sec-contact` | SEC User-Agent contact, e.g. `Name you@example.com` |
-| `~/Library/Application Support/ainvest/daily-paper/` | `paper-account.json`, `research/`, `reports/` (all 0600, dir 0700) |
+| `~/Library/Application Support/ainvest/daily-paper/` | `paper-account.json`, `track-record.json`, `track-record.md`, `research/`, `reports/` (all 0600, dir 0700) |
 | `~/Library/Logs/ainvest/daily-paper.log` | One line per launch |
 
 Add the two Keychain items once (the value is prompted, never echoed):
@@ -173,6 +173,56 @@ ainvest-universe apply --table instrument-reference.yaml --ids ids.yaml \
 **approved** table only, keeps every other risk limit, and refuses if a
 watchlist symbol would fall off the allowlist. Rows default to fractional
 quantities (`--whole-shares` to opt out), as the owner chose for AAPL.
+
+## Track record and strategy books
+
+Every run, after the Paper fills, the runner keeps a performance record in the
+state directory (`track-record.json`, `track-record.md`, both 0600). Nothing
+here places an order, reads a quote or calls the model: research cost does not
+change.
+
+* **Paper account**: one equity point per run day; total return, maximum
+  drawdown, closed trades and win rate, and realized P&L by the strategy that
+  opened each position (trades and holdings now carry `strategy`; entries from
+  before this change show as `untagged`). The Paper account is still driven by
+  the SMA 20/50 crossover only.
+* **Shadow books**: each reference strategy (`moving_average`,
+  `rsi_reversion`, `trend_atr`) runs its own virtual USD 10,000 book on the
+  watchlist and the screened universe (names that pass the liquidity filter),
+  on completed daily bars only. A signal at a session's close fills at the
+  next session's open with the Paper costs (10 bps fee, 5 bps half spread,
+  5 bps slippage), buys sized to the signal's target weight with a 5% cash
+  reserve, sells first. A missed day is caught up from the bars next run. A
+  book starts flat at the last completed session on its first run; changing a
+  strategy's version restarts its book. This is how the strategies are
+  compared before any of them drives the Paper account.
+* **Benchmark**: SPY daily closes (one extra historicals read), close to
+  close over the same period. If that read fails the run continues and the
+  SPY columns lag.
+* The daily report's `performance` field carries the same numbers.
+  `ainvest-track-record --state-dir "$HOME/Library/Application Support/ainvest/daily-paper"`
+  prints the Markdown report (`--json` for the numbers) without any reads.
+
+The block is optional in `daily-paper.yaml`; defaults shown:
+
+```yaml
+strategy_books:
+  enabled: true
+  strategies: [moving_average, rsi_reversion, trend_atr]
+  opening_cash: "10000"
+```
+
+Strategy rules (all on daily SMA(20), SMA(50), RSI(14), ATR(14)):
+
+| Strategy | Buy | Sell (everything) |
+|---|---|---|
+| `moving_average` | SMA(20) crosses above SMA(50) | SMA(20) crosses below SMA(50) |
+| `rsi_reversion` | flat, RSI ≤ 30 and price above SMA(50) | RSI ≥ 55, or price 5% below SMA(50) |
+| `trend_atr` | flat, price > SMA(20) > SMA(50), re-armed | price below high-water − 3 × ATR, or SMA(20) < SMA(50); after an exit it waits for price ≤ SMA(20) once before buying again |
+
+All three pass `ainvest-strategy-conformance`. In a shadow book they are
+evaluated in-process (first-party code from a fixed allowlist, no plugins);
+in the Paper flow strategies still run in the isolated worker.
 
 ## Install
 

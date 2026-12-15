@@ -61,6 +61,8 @@ class PaperHolding(DomainModel):
     instrument: InstrumentIdentity
     quantity: Annotated[Decimal, Field(gt=0)]
     average_cost: Annotated[Decimal, Field(gt=0)]
+    #: Strategy whose signal opened the position (None before tagging existed).
+    strategy: str | None = None
 
 
 class PaperTrade(DomainModel):
@@ -76,6 +78,9 @@ class PaperTrade(DomainModel):
     proposal_id: str
     research_id: str
     approval: Literal["paper_auto"]
+    #: Strategy the trade is attributed to: the signal's strategy on a buy,
+    #: the strategy that opened the position on a sell.
+    strategy: str | None = None
 
 
 class SubmissionRecord(DomainModel):
@@ -172,6 +177,7 @@ class PaperAccountState(DomainModel):
         trade_date: date,
         proposal_id: str,
         research_id: str,
+        strategy: str | None = None,
     ) -> PaperAccountState:
         """Return the account after these fills; never partially applied."""
 
@@ -186,6 +192,7 @@ class PaperAccountState(DomainModel):
             fee = _money(notional * fee_bps / Decimal("10000"))
             current = holdings.get(instrument.instrument_id)
             pnl = Decimal("0")
+            attributed = strategy
             if side is OrderSide.BUY:
                 debit = notional + fee
                 if debit > cash:
@@ -193,7 +200,10 @@ class PaperAccountState(DomainModel):
                 cash -= debit
                 if current is None:
                     holdings[instrument.instrument_id] = PaperHolding(
-                        instrument=instrument, quantity=fill.quantity, average_cost=fill.price
+                        instrument=instrument,
+                        quantity=fill.quantity,
+                        average_cost=fill.price,
+                        strategy=strategy,
                     )
                 else:
                     quantity = current.quantity + fill.quantity
@@ -207,6 +217,7 @@ class PaperAccountState(DomainModel):
             else:
                 if current is None or fill.quantity > current.quantity:
                     raise PaperAccountError("insufficient_position")
+                attributed = current.strategy or strategy
                 pnl = _money((fill.price - current.average_cost) * fill.quantity - fee)
                 cash += notional - fee
                 realized += pnl
@@ -233,6 +244,7 @@ class PaperAccountState(DomainModel):
                     proposal_id=proposal_id,
                     research_id=research_id,
                     approval="paper_auto",
+                    strategy=attributed,
                 )
             )
         return self.model_copy(

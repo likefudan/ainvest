@@ -396,6 +396,16 @@ def test_cross_buys_then_reverse_cross_sells_in_the_virtual_account(tmp_path: Pa
     assert account is not None and account.holdings == ()
     assert account.fees_paid > 0
     assert sold["account"]["trades"] == "2"
+    # Track record: both trades attributed to the SMA crossover, one equity
+    # point per run day, and a shadow book for every reference strategy.
+    assert [t.strategy for t in account.trades] == ["moving_average", "moving_average"]
+    perf = sold["performance"]
+    assert perf["paper"]["days"] == 3 and perf["paper"]["closed_trades"] == 1
+    assert perf["paper"]["by_strategy"]["moving_average"]["closed_trades"] == "1"
+    assert set(perf["books"]) == {"moving_average", "rsi_reversion", "trend_atr"}
+    assert all(book["last_session"] == "2026-08-11" for book in perf["books"].values())
+    report = tmp_path / "track-record.md"
+    assert report.stat().st_mode & 0o077 == 0 and "moving_average" in report.read_text()
 
 
 @pytest.mark.integration
@@ -698,8 +708,8 @@ def test_universe_screen_researches_only_a_fresh_cross_and_buys_on_first_sight(
     assert [c["symbol"] for c in found["candidates"]] == ["AAPL"]
     assert found["excluded"] == {"history_unavailable": 1}
     assert found["setups"] == {"cross_up": 1, "above": 1}
-    # One batched historicals read for the whole universe.
-    assert client.history_symbols == [["MSFT", "AAPL", "XOM"]]
+    # One batched historicals read for the whole universe, one for the benchmark.
+    assert client.history_symbols == [["MSFT", "AAPL", "XOM"], ["SPY"]]
     [line] = report["symbols"]
     assert line["symbol"] == "AAPL" and line["reason"] == "candidate"
     # Warm start: the very cross that selected it is acted on.

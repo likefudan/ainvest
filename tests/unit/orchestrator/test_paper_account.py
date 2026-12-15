@@ -84,3 +84,35 @@ def test_unquoted_holding_fails_closed() -> None:
     state = _apply(state, OrderSide.BUY, _fill("fill_1", "1", "10"))
     with pytest.raises(PaperAccountError, match="holding_unquoted"):
         state.snapshot(quotes={}, as_of=NOW, snapshot_id="port_test0001")
+
+
+@pytest.mark.unit
+def test_sell_is_attributed_to_the_strategy_that_opened_the_position() -> None:
+    state = PaperAccountState.open(opening_cash=Decimal("10000"), now=NOW)
+    state = state.apply_fills(
+        (_fill("fill_1", "1", "100"),),
+        side=OrderSide.BUY,
+        instrument=AAPL,
+        fee_bps=Decimal("10"),
+        trade_date=date(2026, 8, 10),
+        proposal_id="ordp_test0001",
+        research_id="rsch_test0001",
+        strategy="moving_average",
+    )
+    assert state.holdings[0].strategy == "moving_average"
+    state = state.apply_fills(
+        (_fill("fill_2", "1", "110"),),
+        side=OrderSide.SELL,
+        instrument=AAPL,
+        fee_bps=Decimal("10"),
+        trade_date=date(2026, 8, 11),
+        proposal_id="ordp_test0002",
+        research_id="rsch_test0002",
+        strategy="other",
+    )
+    assert [t.strategy for t in state.trades] == ["moving_average", "moving_average"]
+    # Accounts saved before tagging existed still load.
+    legacy = state.model_dump(mode="json")
+    for trade in legacy["trades"]:
+        del trade["strategy"]
+    assert PaperAccountState.model_validate(legacy).trades[0].strategy is None
