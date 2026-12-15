@@ -15,6 +15,14 @@ two in step cheap::
     ainvest-universe apply   --table instrument-reference.new.yaml --ids ids.yaml \
         --daily-config daily-paper.yaml --risk-config risk-rules.yaml --out-dir new/
 
+Names the daily run found on Robinhood lists outside the universe wait in a
+pending queue (``orchestrator/pending_candidates.py``)::
+
+    ainvest-universe pending --state-dir STATE           # what is waiting
+    ainvest-universe accept  --state-dir STATE --universe universe.yaml \
+        --symbol NVDA=TECH                               # then the steps above
+    ainvest-universe reject  --state-dir STATE --symbol XYZ   # quiet for 30 days
+
 ``resolve`` is the only step that reads anything remote: exact-symbol
 ``search`` reads through the pinned read projection. CIKs come from the SEC
 ``company_tickers.json`` file the operator downloads. ``apply`` derives the
@@ -31,7 +39,7 @@ import json
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, TextIO
 
@@ -53,6 +61,13 @@ from ainvest.execution.robinhood.instrument_reference_tool import (
 )
 from ainvest.execution.robinhood.mappers import RobinhoodMappingError, map_instrument_search
 from ainvest.orchestrator.daily_paper import MAX_UNIVERSE, DailyPaperConfig
+from ainvest.orchestrator.pending_candidates import (
+    PENDING_FILE,
+    PendingQueueError,
+    load_queue,
+    remove,
+    save_queue,
+)
 from ainvest.risk.config_file import load_risk_rule_config
 from ainvest.schemas.common import AssetType, DomainModel, Symbol
 
@@ -208,6 +223,15 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument("--daily-config", type=Path, required=True)
     apply.add_argument("--risk-config", type=Path, required=True)
     apply.add_argument("--out-dir", type=Path, required=True)
+    pending = sub.add_parser("pending")
+    pending.add_argument("--state-dir", type=Path, required=True)
+    accept = sub.add_parser("accept")
+    accept.add_argument("--state-dir", type=Path, required=True)
+    accept.add_argument("--universe", type=Path, required=True)
+    accept.add_argument("--symbol", action="append", required=True, help="SYMBOL=SECTOR")
+    reject = sub.add_parser("reject")
+    reject.add_argument("--state-dir", type=Path, required=True)
+    reject.add_argument("--symbol", action="append", required=True)
     return parser
 
 
@@ -227,8 +251,10 @@ def run(
             report = _resolve(args, gateway_factory, clock)
         elif args.command == "draft":
             report = _draft(args)
-        else:
+        elif args.command == "apply":
             report = _apply(args)
+        else:
+            report = _queue_command(args, clock().date())
     except (UniverseToolError, ReferenceToolError) as exc:
         out.write(json.dumps({"command": args.command, "error": exc.code}) + "\n")
         return 2
@@ -239,6 +265,9 @@ def run(
         out.write(
             json.dumps({"command": args.command, "error": f"gateway_{exc.code.value}"}) + "\n"
         )
+        return 2
+    except PendingQueueError as exc:
+        out.write(json.dumps({"command": args.command, "error": exc.code}) + "\n")
         return 2
     except OSError:
         out.write(json.dumps({"command": args.command, "error": "io_error"}) + "\n")
@@ -347,6 +376,47 @@ def _apply(args: argparse.Namespace) -> dict[str, Any]:
         "skipped_non_equity": skipped,
         "daily_config": str(daily_path),
         "risk_config": str(risk_path),
+    }
+
+
+def _queue_command(args: argparse.Namespace, today: date) -> dict[str, Any]:
+    path = args.state_dir.expanduser() / PENDING_FILE
+    queue = load_queue(path)
+    if args.command == "pending":
+        return {
+            "command": "pending",
+            "entries": [entry.model_dump(mode="json") for entry in queue.entries],
+            "rejected": sorted(queue.rejected),
+        }
+    if args.command == "reject":
+        symbols = [item.strip().upper() for item in args.symbol]
+        save_queue(path, remove(queue, symbols, rejected_on=today))
+        return {"command": "reject", "rejected": symbols}
+    pairs: dict[str, str] = {}
+    for item in args.symbol:
+        symbol, sep, sector = item.partition("=")
+        if not sep:
+            raise UniverseToolError("sector_required")
+        pairs[symbol.strip().upper()] = sector.strip().upper()
+    current = load_universe(args.universe)
+    if set(pairs) & {entry.symbol for entry in current.universe}:
+        raise UniverseToolError("already_in_universe")
+    remaining = remove(queue, pairs, rejected_on=None)
+    # Append, keeping the operator's comments; the file must still validate.
+    original = _read_text(args.universe)
+    lines = "".join(f"  - {{symbol: {s}, sector: {sector}}}\n" for s, sector in pairs.items())
+    text = original if original.endswith("\n") else original + "\n"
+    args.universe.write_text(text + lines, encoding="utf-8")
+    try:
+        load_universe(args.universe)
+    except UniverseToolError:
+        args.universe.write_text(original, encoding="utf-8")
+        raise
+    save_queue(path, remaining)
+    return {
+        "command": "accept",
+        "added": sorted(pairs),
+        "next": "run resolve, draft, ainvest-instrument-reference approve, apply",
     }
 
 

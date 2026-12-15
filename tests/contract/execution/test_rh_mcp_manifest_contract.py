@@ -465,7 +465,7 @@ def test_limited_margin_upgrade_read_is_reviewed_but_not_projected() -> None:
     projection = {member.value for member in pins.ReadCapability}
 
     assert capability not in projection
-    assert len(projection) == 11
+    assert len(projection) == 14
 
 
 @pytest.mark.contract
@@ -476,7 +476,7 @@ def test_provider_withdrawn_equity_news_is_absent_from_the_projection() -> None:
 
     assert capability not in pins.MANIFEST_READ_CAPABILITIES
     assert capability not in projection
-    assert len(projection) == 11
+    assert len(projection) == 14
 
 
 @pytest.mark.contract

@@ -207,3 +207,52 @@ def test_example_universe_is_valid() -> None:
     universe = load_universe(path)
     assert 40 <= len(universe.universe) <= 75
     assert "AAPL" in {item.symbol for item in universe.universe}
+
+
+@pytest.mark.unit
+def test_pending_accept_and_reject(tmp_path: Path) -> None:
+    from datetime import date
+
+    from ainvest.orchestrator.pending_candidates import (
+        PENDING_FILE,
+        PendingEntry,
+        PendingQueue,
+        load_queue,
+        save_queue,
+    )
+
+    def entry(symbol: str) -> PendingEntry:
+        return PendingEntry(
+            symbol=symbol,
+            first_seen=date(2026, 12, 14),
+            last_seen=date(2026, 12, 14),
+            times_seen=1,
+            lists=("Daily Movers",),
+            setup="cross_up",
+        )
+
+    state = tmp_path / "state"
+    save_queue(state / PENDING_FILE, PendingQueue(entries=(entry("NVDA"), entry("XYZ"))))
+    universe = tmp_path / "universe.yaml"
+    universe.write_text("# mine\nuniverse:\n  - {symbol: AAPL, sector: TECH}\n")
+
+    code, report = _call(["pending", "--state-dir", str(state)])
+    assert code == 0 and [e["symbol"] for e in report["entries"]] == ["NVDA", "XYZ"]
+
+    code, report = _call(
+        ["accept", "--state-dir", str(state), "--universe", str(universe), "--symbol", "NVDA"]
+    )
+    assert code == 2 and report["error"] == "sector_required"
+    code, report = _call(
+        ["accept", "--state-dir", str(state), "--universe", str(universe), "--symbol", "nvda=tech"]
+    )
+    assert code == 0, report
+    assert universe.read_text().startswith("# mine\n")
+    assert "  - {symbol: NVDA, sector: TECH}" in universe.read_text()
+
+    code, report = _call(["reject", "--state-dir", str(state), "--symbol", "XYZ"])
+    assert code == 0
+    queue = load_queue(state / PENDING_FILE)
+    assert queue.entries == () and queue.rejected == {"XYZ": NOW.date()}
+    code, report = _call(["reject", "--state-dir", str(state), "--symbol", "XYZ"])
+    assert code == 2 and report["error"] == "symbol_not_pending"

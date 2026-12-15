@@ -1007,7 +1007,7 @@ REQUIRE_COMPLETE_RISK_LIMITS=true
 - 通过 Robinhood Non-Trading Gateway 暴露固定白名单能力和版本化数据；审查 manifest 的允许读取面固定为 35 个能力，ainvest 的命名读取投影为 11 个能力，非交易写入面仅允许 11 个明确命名的 watchlist/saved-scan mutation；10 个交易能力、4 个 alert mutation、4 个 SEC 读取和 12 个其他非写入能力只作为已知 provider surface 记录并保持 denied
 - 将真实组合快照用于 Paper Trading
 
-验收标准：审查 manifest 精确允许 35 个读取能力和 11 个非交易 mutation，并永久拒绝 10 个交易能力以及其余 20 个已知但未授权的 SEC/crypto/alert/scanner/reference 能力；ainvest 当前只能调用 11 个命名读取能力，不能调用任何非交易 mutation、SEC、crypto、alert、scanner、reference、交易或未知能力，除非后续独立任务明确扩展该投影；实时报价契约满足时间戳、bid/ask、新鲜度和 schema 要求，失败时不会回退到其他行情源。
+验收标准：审查 manifest 精确允许 35 个读取能力和 11 个非交易 mutation，并永久拒绝 10 个交易能力以及其余 20 个已知但未授权的 SEC/crypto/alert/scanner/reference 能力；ainvest 当前只能调用 14 个命名读取能力（2026-12-14 为每日选股加入 3 个只读列表读取：精选榜单、我的关注列表、列表成员；列表里的股票只进待审队列，不授予交易权限），不能调用任何非交易 mutation、SEC、crypto、alert、scanner、reference、交易或未知能力，除非后续独立任务明确扩展该投影；实时报价契约满足时间戳、bid/ask、新鲜度和 schema 要求，失败时不会回退到其他行情源。
 
 ### Phase 5：受控实盘
 

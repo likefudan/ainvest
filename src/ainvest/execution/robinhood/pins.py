@@ -299,6 +299,13 @@ class ReadCapability(StrEnum):
     #: it is the only allowed read that reports Robinhood's ``instrument_id``
     #: for a symbol the account has never traded. Bounded query input only.
     SEARCH = "search"
+    #: Daily discovery sources, added 2026-12-14 (owner decision): Robinhood
+    #: curated lists and the user's own watchlists, read by list id. Names
+    #: from these lists only enter a pending-approval queue; they never grant
+    #: trading permission (reviewed reference + risk allowlist still do).
+    GET_POPULAR_WATCHLISTS = "get_popular_watchlists"
+    GET_WATCHLISTS = "get_watchlists"
+    GET_WATCHLIST_ITEMS = "get_watchlist_items"
 
 
 #: Exactly the wire strings :class:`ReadCapability` is allowed to carry.
@@ -317,6 +324,9 @@ READ_CAPABILITY_WIRE_NAMES: Final[dict[str, str]] = {
     "GET_FINANCIALS": "get_financials",
     "GET_PORTFOLIO": "get_portfolio",
     "SEARCH": "search",
+    "GET_POPULAR_WATCHLISTS": "get_popular_watchlists",
+    "GET_WATCHLISTS": "get_watchlists",
+    "GET_WATCHLIST_ITEMS": "get_watchlist_items",
 }
 
 # ---------------------------------------------------------------------------

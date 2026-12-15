@@ -115,6 +115,35 @@ Cost: research is about USD 0.15 per symbol (worst-case gate 0.42), so
 `max_candidates: 3` stays inside the USD 20 monthly budget; days without a
 fresh cross cost nothing beyond the watchlist.
 
+### Robinhood lists and the pending queue (owner decision 2026-12-15)
+
+The owner chose to let Robinhood lists suggest names as well. `lists:` in
+`daily-paper.yaml` names curated lists (`get_popular_watchlists`, e.g.
+"Daily Movers", "100 Most Popular") or the owner's own and followed lists
+(`get_watchlists`), matched exactly. This added three reads to ainvest's read
+projection (now 14): `get_popular_watchlists`, `get_watchlists`,
+`get_watchlist_items`, all `mutates=false` and allowed by the pinned rh-mcp
+manifest. Only ids, names, sizes and instrument tickers are kept; list
+descriptions are dropped, crypto/futures/index items are counted and dropped.
+
+Each run, names on those lists that are **not** in the universe (at most 150)
+are screened with the same filters. A name with a fresh cross up or a near
+cross is added to `pending-candidates.json` in the state directory (0600):
+first/last seen, times seen, which lists, setup and metrics. Nothing from a
+list is researched, proved or traded. Entries not seen for 14 days drop out;
+rejected names stay out for 30 days. A failing list read is reported as
+`discovery.lists.error` and the run goes on.
+
+```sh
+ainvest-universe pending --state-dir ~/Library/Application\ Support/ainvest/daily-paper
+ainvest-universe accept --state-dir ... --universe ~/.config/ainvest/review/universe.yaml \
+  --symbol NVDA=TECH          # appends to the universe file, keeps comments
+ainvest-universe reject --state-dir ... --symbol XYZ
+```
+
+An accepted name becomes tradeable only after the batch review below
+(`resolve`, `draft`, `approve`, `apply`), so from the next run at the earliest.
+
 ### Batch review of the universe
 
 Start from `config/universe.example.yaml` (64 large US companies with sector

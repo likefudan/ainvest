@@ -128,6 +128,42 @@ class _Client:
         }
         return self._result("search", raw, "7")
 
+    async def read_popular_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        lists = [
+            {"id": "list-movers-01", "display_name": "Daily Movers", "item_count": 3},
+            {"id": "list-popular-01", "display_name": "100 Most Popular", "item_count": 1},
+        ]
+        return self._result("get_popular_watchlists", {"data": {"lists": lists}}, "a")
+
+    async def read_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        lists = [{"id": "list-mine-01", "display_name": "Mine", "owner_type": "custom",
+                  "item_count": 1, "description": "provider prose is dropped"}]  # fmt: skip
+        return self._result("get_watchlists", {"data": {"watchlists": lists}}, "b")
+
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        assert arguments is not None
+        items = {
+            "list-movers-01": [
+                {"object_id": "o1", "object_type": "instrument", "symbol": "NVDA"},
+                {"object_id": "o2", "object_type": "instrument", "symbol": "AAPL"},
+                {"object_id": "o3", "object_type": "currency_pair", "symbol": "BTC-USD"},
+            ],
+            "list-mine-01": [
+                {"object_id": "o4", "object_type": "instrument", "symbol": "QUIET"},
+            ],
+        }[arguments["list_id"]]
+        return self._result(
+            "get_watchlist_items",
+            {"data": {"items": items, "has_futures_contracts": False}},
+            "c",
+        )
+
     async def read_equity_price_book(
         self, arguments: Mapping[str, Any] | None = None
     ) -> GatewayReadResult:
@@ -616,7 +652,13 @@ def _cross_up_closes() -> list[Decimal]:
     raise AssertionError("no cross found")
 
 
-def _discovery_run(state_dir: Path, *, now: str, closes: Mapping[str, list[Decimal]]) -> Any:
+def _discovery_run(
+    state_dir: Path,
+    *,
+    now: str,
+    closes: Mapping[str, list[Decimal]],
+    lists: tuple[str, ...] = (),
+) -> Any:
     client = _Client(now=now, closes=closes)
     runner = DailyRunner(
         client=client,
@@ -626,6 +668,7 @@ def _discovery_run(state_dir: Path, *, now: str, closes: Mapping[str, list[Decim
                 "approval": "paper_auto",
                 "universe": [{"symbol": s} for s in ("MSFT", "AAPL", "XOM")],
                 "discovery": {"max_candidates": 2},
+                "lists": list(lists),
             }
         ),
         risk_config=_risk(),
@@ -694,3 +737,68 @@ def test_config_needs_watchlist_or_universe_and_no_duplicates() -> None:
         DailyPaperConfig.model_validate(
             {"approval": "pending", "universe": [{"symbol": "A"}, {"symbol": "A"}]}
         )
+
+
+@pytest.mark.integration
+def test_list_names_outside_the_universe_only_enter_the_pending_queue(tmp_path: Path) -> None:
+    from ainvest.orchestrator.pending_candidates import PENDING_FILE, load_queue
+
+    rising = [Decimal("100") + Decimal(i) for i in range(70)]
+    report, client = _discovery_run(
+        tmp_path,
+        now="2026-08-10T15:00:05Z",
+        closes={"AAPL": rising, "NVDA": _cross_up_closes(), "QUIET": rising},
+        lists=("Daily Movers", "Mine", "Gone"),
+    )
+    assert report["status"] == "ok", report
+    found = report["discovery"]
+    assert found["lists"]["matched"] == ["Daily Movers", "Mine"]
+    assert found["lists"]["missing"] == ["Gone"]
+    # AAPL is in the universe; NVDA and QUIET are outside it.
+    assert found["lists"]["outside_universe"] == 2
+    assert found["pending_added"] == ["NVDA"] and found["pending_total"] == 1
+    # Screened, never researched or promoted.
+    assert report["symbols"] == []
+    assert found["candidates"] == []
+    assert "get_equity_quotes" not in client.calls
+    queue = load_queue(tmp_path / PENDING_FILE)
+    [entry] = queue.entries
+    assert entry.symbol == "NVDA" and entry.lists == ("Daily Movers",)
+    assert entry.setup == "cross_up"
+    assert (tmp_path / PENDING_FILE).stat().st_mode & 0o077 == 0
+
+
+class _BrokenLists(_Client):
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        from ainvest.execution.robinhood.errors import GatewayReadError, GatewayReadErrorCode
+
+        raise GatewayReadError(GatewayReadErrorCode.NOT_READY)
+
+
+@pytest.mark.integration
+def test_a_failing_list_read_does_not_stop_the_run(tmp_path: Path) -> None:
+    client = _BrokenLists(now="2026-08-10T15:00:05Z")
+    runner = DailyRunner(
+        client=client,
+        account_number=ACCOUNT,
+        config=DailyPaperConfig.model_validate(
+            {
+                "approval": "paper_auto",
+                "watchlist": [{"symbol": "AAPL"}],
+                "lists": ["Daily Movers"],
+            }
+        ),
+        risk_config=_risk(),
+        reference=_reference(),
+        state_dir=tmp_path,
+        model=_model,
+        sec_capture=lambda item, target: None,
+        clock=lambda: client.now,
+        calendar=FakeMarketCalendar(),
+    )
+    report = json.loads(asyncio.run(runner.run()).to_json())
+    assert report["status"] == "ok"
+    assert report["discovery"]["lists"]["error"] == "gateway_not_ready"
+    assert report["symbols"][0]["research_status"]

@@ -220,13 +220,16 @@ def screen(
     always: Sequence[str],
     held: Sequence[str],
     stored_states: Mapping[str, StrategyState],
+    extra: Sequence[str] = (),
     sessions: Sequence[date],
     config: DiscoveryConfig,
 ) -> ScreenResult:
     """Score every symbol and pick today's research list (see module docs)."""
 
     result = ScreenResult()
-    for symbol in dict.fromkeys([*universe, *always, *held]):
+    # ``extra`` (names from Robinhood lists outside the universe) is scored for
+    # the pending-approval queue only; it never becomes a candidate here.
+    for symbol in dict.fromkeys([*universe, *always, *held, *extra]):
         data = session_closes(reads, symbol=symbol, sessions=sessions)
         if data is None:
             result.rows[symbol] = ScreenRow(symbol=symbol, excluded="history_unavailable")

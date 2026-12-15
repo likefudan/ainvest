@@ -70,9 +70,15 @@ from ainvest.execution.robinhood.mappers import (
     map_equity_historicals,
     map_equity_price_books,
     map_equity_quotes,
+    map_watchlist_items,
+    map_watchlists,
 )
 from ainvest.execution.robinhood.read_client import GatewayReadResult
-from ainvest.execution.robinhood.read_models import HistoricalBounds, HistoricalInterval
+from ainvest.execution.robinhood.read_models import (
+    HistoricalBounds,
+    HistoricalInterval,
+    ListName,
+)
 from ainvest.orchestrator.daily_sources import (
     HISTORY_SESSIONS,
     DailySourceError,
@@ -99,6 +105,13 @@ from ainvest.orchestrator.paper_account import (
     write_private,
 )
 from ainvest.orchestrator.paper_loop import PaperFlowConfig, run_paper_flow
+from ainvest.orchestrator.pending_candidates import (
+    PENDING_FILE,
+    PendingQueueError,
+    load_queue,
+    save_queue,
+    update_queue,
+)
 from ainvest.orchestrator.robinhood_promotion import (
     PROMOTION_SOURCE,
     PromotedQuote,
@@ -125,6 +138,9 @@ MAX_WATCHLIST: Final = 5
 #: Screened symbols; with watchlist and holdings this stays within one or two
 #: historicals reads (75 symbols each).
 MAX_UNIVERSE: Final = 100
+MAX_LISTS: Final = 5
+#: Outside-universe names screened per run from Robinhood lists.
+MAX_LIST_SYMBOLS: Final = 150
 MAX_QUOTE_AGE_SECONDS: Final = 15
 #: Most symbols one price-book read accepts.
 PRICE_BOOK_BATCH: Final = 4
@@ -166,6 +182,9 @@ class DailyPaperConfig(DomainModel):
     #: Screened every run; only today's strongest setups are researched.
     universe: Annotated[tuple[WatchItem, ...], Field(max_length=MAX_UNIVERSE)] = ()
     discovery: DiscoveryConfig = DiscoveryConfig()
+    #: Robinhood lists (curated, or the owner's own) matched by exact name.
+    #: Their names outside the universe only feed the pending-approval queue.
+    lists: Annotated[tuple[ListName, ...], Field(max_length=MAX_LISTS)] = ()
 
     @model_validator(mode="after")
     def _symbols_are_listed_once(self) -> Self:
@@ -185,6 +204,18 @@ class DailyPaperConfig(DomainModel):
 
 
 class DailyReadPort(MarketReadPort, Protocol):
+    async def read_popular_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+    async def read_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult: ...
+
     async def read_equity_historicals(
         self, arguments: Mapping[str, Any] | None = None
     ) -> GatewayReadResult: ...
@@ -388,7 +419,10 @@ class DailyRunner:
 
         # --- Screen: one batch of completed daily bars, no model calls -----
         sessions = completed_sessions("XNYS", before=today, count=HISTORY_SESSIONS)
-        everything = list(dict.fromkeys([*watch, *held, *universe]))
+        known = {*watch, *held, *universe}
+        sources, lists_report = await self._list_symbols()
+        outside = [s for s in sources if s not in known][:MAX_LIST_SYMBOLS]
+        everything = list(dict.fromkeys([*watch, *held, *universe, *outside]))
         reads = [
             map_equity_historicals(
                 await self.client.read_equity_historicals(
@@ -418,10 +452,16 @@ class DailyRunner:
             always=watch,
             held=held,
             stored_states=account.strategy_states,
+            extra=outside,
             sessions=sessions,
             config=self.config.discovery,
         )
         report.discovery = screened.summary(universe=len(universe))
+        if self.config.lists:
+            report.discovery["lists"] = {**lists_report, "outside_universe": len(outside)}
+            report.discovery.update(
+                self._queue_pending(screened, sources, outside, universe, today)
+            )
         reasons = {
             **{s: "candidate" for s in screened.candidates},
             **{s: "holding" for s in screened.holdings_triggered},
@@ -499,6 +539,66 @@ class DailyRunner:
         report.account = _account_summary(account, snapshot)
         report.status = "ok"
         return report
+
+    async def _list_symbols(self) -> tuple[dict[str, list[str]], dict[str, Any]]:
+        """Symbols on the configured Robinhood lists, with the lists naming each.
+
+        A failing list read never stops the run: discovery from lists is a
+        suggestion source, so the error is reported and the run goes on.
+        """
+
+        sources: dict[str, list[str]] = {}
+        if not self.config.lists:
+            return sources, {}
+        report: dict[str, Any] = {"matched": [], "missing": []}
+        try:
+            found: dict[str, str] = {}
+            for read in (self.client.read_popular_watchlists, self.client.read_watchlists):
+                for item in map_watchlists(await read({}), received_at=self.clock()).lists:
+                    found.setdefault(item.name, item.list_id)
+            for name in self.config.lists:
+                list_id = found.get(name)
+                if list_id is None:
+                    report["missing"].append(name)
+                    continue
+                items = map_watchlist_items(
+                    await self.client.read_watchlist_items({"list_id": list_id}),
+                    received_at=self.clock(),
+                    list_id=list_id,
+                )
+                report["matched"].append(name)
+                for symbol in items.symbols:
+                    sources.setdefault(symbol, []).append(name)
+        except RobinhoodMappingError as exc:
+            report["error"] = f"mapping_{exc.code.value}"
+        except GatewayReadError as exc:
+            report["error"] = f"gateway_{exc.code.value}"
+        report["symbols"] = len(sources)
+        return sources, report
+
+    def _queue_pending(
+        self,
+        screened: ScreenResult,
+        sources: Mapping[str, Sequence[str]],
+        outside: Sequence[str],
+        universe: Sequence[str],
+        today: date,
+    ) -> dict[str, Any]:
+        path = self.state_dir / PENDING_FILE
+        try:
+            queue = load_queue(path)
+        except PendingQueueError as exc:
+            return {"pending_error": exc.code}
+        queue, added = update_queue(
+            queue,
+            today=today,
+            rows=screened.rows,
+            sources=sources,
+            outside=outside,
+            universe=universe,
+        )
+        save_queue(path, queue)
+        return {"pending_added": added, "pending_total": len(queue.entries)}
 
     def _state_for(
         self,

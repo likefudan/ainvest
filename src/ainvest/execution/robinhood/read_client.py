@@ -535,6 +535,24 @@ class RobinhoodReadClient:
         """Instrument lookup by symbol, for identity proofs only."""
         return await self._read(ReadCapability.SEARCH, arguments)
 
+    async def read_popular_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        """Robinhood-curated lists (ids and names), for daily discovery."""
+        return await self._read(ReadCapability.GET_POPULAR_WATCHLISTS, arguments)
+
+    async def read_watchlists(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        """The user's own and followed lists (ids and names), for daily discovery."""
+        return await self._read(ReadCapability.GET_WATCHLISTS, arguments)
+
+    async def read_watchlist_items(
+        self, arguments: Mapping[str, Any] | None = None
+    ) -> GatewayReadResult:
+        """Symbols on one list, for daily discovery. Never a trading permission."""
+        return await self._read(ReadCapability.GET_WATCHLIST_ITEMS, arguments)
+
     # -- internals ---------------------------------------------------------
 
     async def _read(
