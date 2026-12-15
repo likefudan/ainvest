@@ -141,15 +141,18 @@ class PasskeyCredential:
 
     def cose_public_key(self) -> bytes:
         """ES256 COSE_Key for py_webauthn, derived from the stored SPKI."""
-        key = load_der_public_key(self.public_key_spki)
-        if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(
-            key.curve, ec.SECP256R1
-        ):
+        public = load_der_public_key(self.public_key_spki)
+        if not isinstance(public, ec.EllipticCurvePublicKey):
             raise PasskeyVerificationError(
                 "only ES256 (P-256) passkeys are supported",
                 code=PasskeyErrorCode.REGISTRY_UNREADABLE,
             )
-        numbers = key.public_numbers()
+        if not isinstance(public.curve, ec.SECP256R1):
+            raise PasskeyVerificationError(
+                "only ES256 (P-256) passkeys are supported",
+                code=PasskeyErrorCode.REGISTRY_UNREADABLE,
+            )
+        numbers = public.public_numbers()
         return bytes(
             cbor2.dumps(
                 {
