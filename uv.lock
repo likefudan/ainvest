@@ -69,6 +69,7 @@ dev = [
     { name = "types-pyyaml" },
     { name = "urllib3" },
     { name = "virtualenv" },
+    { name = "webauthn" },
 ]
 test = [
     { name = "httpx" },
@@ -123,6 +124,7 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0.12,<7" },
     { name = "urllib3", specifier = ">=2.8,<3" },
     { name = "virtualenv", specifier = ">=21.14.9,<22" },
+    { name = "webauthn", specifier = ">=2.6,<3" },
 ]
 test = [
     { name = "httpx", specifier = ">=0.28,<1" },
