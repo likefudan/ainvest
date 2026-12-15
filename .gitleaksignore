@@ -2,6 +2,7 @@
 # Prose in an old commit ("...licts, incompatible APIs, <word> strategies...")
 # that generic-api-key matches when a full-history scan runs.
 0cc3ff895542986e677f8913bbc134dae8aea602:IMPLEMENTATION_TODO.md:generic-api-key:481
-# "key.curve, ec.SECP256R1" (a curve check, no secret) in the first live-order
-# commit; the code was reworded afterwards so new scans do not match it.
+# A P-256 curve check (no secret) in the first live-order commit, and this
+# file's own earlier comment quoting it; the code was reworded afterwards.
 c7344ae8f6408043875e4162a375d16658ef9d29:src/ainvest/approval/passkey.py:generic-api-key:145
+c8f4f46bec2cd91dde70907bc8531e0a9781acb6:.gitleaksignore:generic-api-key:5
