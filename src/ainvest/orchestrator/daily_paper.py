@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import json
 import os
 import sys
@@ -118,6 +119,21 @@ from ainvest.orchestrator.robinhood_promotion import (
     PromotionError,
     promote_instrument,
 )
+from ainvest.orchestrator.strategy_books import (
+    StrategyBooksConfig,
+    session_bars,
+    update_books,
+)
+from ainvest.orchestrator.track_record import (
+    BENCHMARK,
+    TRACK_FILE,
+    PaperPoint,
+    TrackRecordError,
+    load_track,
+    performance,
+    save_track,
+    write_report,
+)
 from ainvest.orchestrator.types import PaperFlowResult, PaperFlowTerminal
 from ainvest.portfolio import SizingConfig
 from ainvest.risk import (
@@ -132,6 +148,7 @@ from ainvest.schemas.common import DomainModel, Provenance, Symbol
 from ainvest.schemas.market import MarketQuote
 from ainvest.schemas.portfolio import PortfolioSnapshot
 from ainvest.schemas.strategy import StrategyContext, StrategyState
+from ainvest.strategies.reference.moving_average.strategy import MovingAverageStrategy
 
 _ET: Final = ZoneInfo("America/New_York")
 MAX_WATCHLIST: Final = 5
@@ -185,6 +202,8 @@ class DailyPaperConfig(DomainModel):
     #: Robinhood lists (curated, or the owner's own) matched by exact name.
     #: Their names outside the universe only feed the pending-approval queue.
     lists: Annotated[tuple[ListName, ...], Field(max_length=MAX_LISTS)] = ()
+    #: Per-strategy shadow books on daily bars (track record; no orders).
+    strategy_books: StrategyBooksConfig = StrategyBooksConfig()
 
     @model_validator(mode="after")
     def _symbols_are_listed_once(self) -> Self:
@@ -261,6 +280,7 @@ class DailyReport:
     discovery: dict[str, Any] = field(default_factory=dict)
     symbols: list[SymbolReport] = field(default_factory=list)
     account: dict[str, str] = field(default_factory=dict)
+    performance: dict[str, Any] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(
@@ -275,6 +295,7 @@ class DailyReport:
                 "execution": "paper_only",
                 "symbols": [item.to_json() for item in self.symbols],
                 "account": self.account,
+                "performance": self.performance,
             },
             sort_keys=True,
             ensure_ascii=False,
@@ -537,8 +558,99 @@ class DailyRunner:
         except PaperAccountError:
             snapshot = None
         report.account = _account_summary(account, snapshot)
+        report.performance = await self._track(
+            account, snapshot, reads=reads, screened=screened, sessions=sessions, today=today
+        )
         report.status = "ok"
         return report
+
+    async def _track(
+        self,
+        account: PaperAccountState,
+        snapshot: PortfolioSnapshot | None,
+        *,
+        reads: Sequence[Any],
+        screened: ScreenResult,
+        sessions: Sequence[date],
+        today: date,
+    ) -> dict[str, Any]:
+        """Advance the shadow books, record today's Paper equity, write the report.
+
+        Bookkeeping only: a failure here is reported and never fails the run,
+        whose fills are already saved.
+        """
+
+        path = self.state_dir / TRACK_FILE
+        try:
+            track = load_track(path)
+        except TrackRecordError as exc:
+            return {"error": exc.code}
+        # On a failed read the record keeps its earlier closes; SPY may lag.
+        with contextlib.suppress(GatewayReadError, RobinhoodMappingError):
+            track = track.with_benchmark(await self._benchmark(sessions))
+        try:
+            books_config = self.config.strategy_books
+            if books_config.enabled:
+                symbols = [
+                    symbol
+                    for item in (*self.config.watchlist, *self.config.universe)
+                    if (row := screened.rows.get(symbol := item.symbol)) is not None
+                    and row.excluded is None
+                ]
+                held = [p.symbol for book in track.books.values() for p in book.positions]
+                history = {
+                    symbol: session_bars(reads, symbol=symbol, sessions=sessions)
+                    for symbol in dict.fromkeys([*symbols, *held])
+                }
+                track = track.model_copy(
+                    update={
+                        "books": update_books(
+                            track.books,
+                            history=history,
+                            symbols=symbols,
+                            sessions=sessions,
+                            config=books_config,
+                        )
+                    }
+                )
+            if snapshot is not None:
+                track = track.with_paper_point(
+                    PaperPoint(
+                        trade_date=today,
+                        equity=snapshot.equity,
+                        cash=snapshot.cash,
+                        realized_pnl=account.realized_pnl,
+                        unrealized_pnl=_unrealized(snapshot),
+                        positions=len(snapshot.positions),
+                    )
+                )
+            save_track(path, track)
+            write_report(self.state_dir, account, track)
+            return performance(account, track)
+        except Exception as exc:
+            traceback.print_exc(file=sys.stderr)
+            return {"error": f"unexpected_{type(exc).__name__}"}
+
+    async def _benchmark(self, sessions: Sequence[date]) -> dict[date, Decimal]:
+        read = map_equity_historicals(
+            await self.client.read_equity_historicals(
+                {
+                    "symbols": [BENCHMARK],
+                    "start_time": history_window_start(sessions),
+                    "interval": HistoricalInterval.DAY.value,
+                    "bounds": HistoricalBounds.REGULAR.value,
+                    "adjustment_type": "split",
+                }
+            ),
+            received_at=self.clock(),
+            expected_symbols=(BENCHMARK,),
+            expected_interval=HistoricalInterval.DAY,
+            expected_bounds=HistoricalBounds.REGULAR,
+        )
+        return {
+            bar.session: bar.close
+            for bar in session_bars([read], symbol=BENCHMARK, sessions=sessions)
+        }
 
     async def _list_symbols(self) -> tuple[dict[str, list[str]], dict[str, Any]]:
         """Symbols on the configured Robinhood lists, with the lists naming each.
@@ -892,6 +1004,8 @@ class DailyRunner:
                 trade_date=today,
                 proposal_id=proposal.proposal_id,
                 research_id=research_id,
+                # The scheduled Paper flow evaluates the SMA crossover only.
+                strategy=MovingAverageStrategy.name,
             )
             line.trade = {
                 "side": proposal.side.value,

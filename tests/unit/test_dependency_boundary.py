@@ -228,6 +228,7 @@ def test_console_scripts_are_narrow_and_additive(
         "ainvest-gate3-rehearsal": "ainvest.orchestrator.gate3_rehearsal:main",
         "ainvest-gate4-rehearsal": "ainvest.orchestrator.gate4_rehearsal:main",
         "ainvest-daily-paper": "ainvest.orchestrator.daily_paper:main",
+        "ainvest-track-record": "ainvest.orchestrator.track_record:main",
         "ainvest-universe": "ainvest.orchestrator.universe_tool:main",
         "ainvest-instrument-reference": (
             "ainvest.execution.robinhood.instrument_reference_tool:main"
