@@ -5,7 +5,26 @@ records who owns a task, the exact source state they inherited, their permitted
 write scope, dependencies, verification contract, blockers, and handoff. It is
 not a substitute for the task card in `IMPLEMENTATION_TODO.md`.
 
-Last updated: 2026-12-12
+Last updated: 2026-12-15
+
+## Execution envelope: v1 live order pipeline with passkey approval (disabled)
+
+- **Owner / status:** Claude project thread, `in_review`, 2026-12-15. Owner
+  goal: v1 fully automatic end to end with the owner approving each live order
+  by passkey; v2 replaces that step with a signed mandate. Owner asked Claude to
+  proceed autonomously; merging this PR (touches `src/ainvest/execution`)
+  stays with the owner.
+- **Branch / base:** `claude/project-thread-e1te8n` from `439f86a`.
+- **Delivery:** `approval/passkey.py` (signed request
+  `ainvest-live-order-approval/1`, py_webauthn verification, `webauthn+live`
+  event), `approval/live_policy.py` (swappable `LiveApprovalPolicy`, v1
+  `PasskeyPerOrderPolicy`, site relay), `approval/mandate.py` (shadow mandate,
+  record-only), `execution/live/` (settings, durable ledger,
+  `PasskeyLiveGuard`, `LiveOrderService`), `docs/live-orders.md`,
+  `webauthn` added to the default `dev` group.
+- **Excluded:** Robinhood write client (P07-T0; rh-mcp denies order tools),
+  daily-run wiring, P07-T2/T3/T5, P08-T14, any change to `start_runtime`'s
+  production refusal, any real order.
 
 ## Execution envelope: DEC-004/DEC-009 research provider switch to Claude
 

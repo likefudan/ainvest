@@ -80,6 +80,9 @@ dev = [
     "types-pyyaml>=6.0.12,<7",
     "urllib3>=2.8,<3",
     "virtualenv>=21.14.9,<22",
+    # Live-order passkey verification (approval/passkey.py) runs inside the
+    # daily process on the Mac, which installs the default groups only.
+    "webauthn>=2.6,<3",
 ]
 test = [
     "hypothesis>=6.165.0,<7",
