@@ -9,6 +9,8 @@
 # variables, which the runner removes before doing anything else:
 #   ainvest-anthropic-api-key  -> ANTHROPIC_API_KEY   (research model)
 #   ainvest-sec-contact        -> AINVEST_SEC_CONTACT (SEC EDGAR User-Agent)
+#   telegram-alerts-bot-token  -> TELEGRAM_BOT_TOKEN  (owner alerts; optional,
+#   telegram-alerts-chat-id    -> TELEGRAM_CHAT_ID     only for telegram.py)
 # The Robinhood credential is read by rh-mcp from its own Keychain item.
 set -euo pipefail
 
@@ -63,6 +65,12 @@ if ! printf '%s' "$summary" | grep -q '"status": "skipped"'; then
     text="$(printf '%s' "$summary" | "$REPO/.venv/bin/python" -I "$REPO/deploy/macos/summarize.py" 2>/dev/null \
       || echo "daily paper finished with status $status")"
     /usr/bin/osascript -e "display notification \"$text\" with title \"ainvest 模拟盘\"" >/dev/null 2>&1 || true
+    # The same line on the owner's phone; a failure says so first. Without the
+    # two Keychain items telegram.py sends nothing.
+    if [[ "$status" -ne 0 ]]; then title="ainvest 模拟盘运行失败（退出码 $status）"; else title="ainvest 模拟盘今日结果"; fi
+    printf '%s\n%s\n' "$title" "$text" \
+      | TELEGRAM_BOT_TOKEN="$(keychain telegram-alerts-bot-token)" TELEGRAM_CHAT_ID="$(keychain telegram-alerts-chat-id)" \
+        "$REPO/.venv/bin/python" -I "$REPO/deploy/macos/telegram.py" send >/dev/null 2>>"$LOGS/daily-paper.err" || true
   fi
 fi
 exit "$status"

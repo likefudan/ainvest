@@ -37,6 +37,8 @@ jobs:
   follow:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      waiting_pr: ${{ steps.open.outputs.waiting_pr }}
     permissions:
       contents: write  # push the automation branch
       pull-requests: write  # open the PR and enable auto-merge
@@ -90,6 +92,7 @@ jobs:
           uv run --frozen ruff format src/ainvest/execution/robinhood/pins.py
 
       - name: Open the PR, start CI, and merge when green if only the manifest moved
+        id: open
         if: ${{ steps.find.outputs.tag != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,11 +119,43 @@ jobs:
               echo "ainvest's read projection is unchanged. The release's provenance was verified, but **it changes installed code or dependencies, so this waits for the owner**."
             fi
           } > "$RUNNER_TEMP/body.md"
-          gh pr create --base main --head "$BRANCH" --title "Follow rh-mcp $TAG" \
-            --body-file "$RUNNER_TEMP/body.md"
+          pr_url=$(gh pr create --base main --head "$BRANCH" --title "Follow rh-mcp $TAG" \
+            --body-file "$RUNNER_TEMP/body.md")
           gh workflow run ci.yml --ref "$BRANCH"
           if [ "$AUTO_MERGE" = "true" ]; then
             gh pr merge "$BRANCH" --auto --squash
           else
             echo "Left for the owner: the release changes more than the manifest."
+            echo "waiting_pr=$pr_url" >> "$GITHUB_OUTPUT"
           fi
+
+  # Push one line to the owner's Telegram through rh-mcp's review site when a
+  # follow PR waits for them or the run failed. The site checks this
+  # workflow's OIDC token and only accepts a link to this run or a PR of this
+  # repository. A failed alert never changes the run's result.
+  alert:
+    needs: [follow]
+    if: ${{ failure() || needs.follow.outputs.waiting_pr != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      id-token: write
+    steps:
+      - name: Tell the owner on Telegram
+        env:
+          SITE: https://trading.llmat.dev
+          FAILED: ${{ needs.follow.result == 'failure' }}
+          WAITING_PR: ${{ needs.follow.outputs.waiting_pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
+        run: |
+          if [ "$FAILED" = "true" ]; then
+            kind=failed url="$RUN_URL" text="跟进 rh-mcp 新版本失败了，ainvest 还停在旧版本"
+          else
+            kind=waiting url="$WAITING_PR" text="rh-mcp 新版本改了代码，ainvest 跟进 PR 等你合并"
+          fi
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$SITE" '$a|@uri')" | jq -r .value)
+          jq -n --arg kind "$kind" --arg url "$url" --arg text "$text" '{kind: $kind, url: $url, text: $text}' \
+            | curl -sS -A "ainvest-actions" -X POST "$SITE/api/ci/notify" \
+                -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data-binary @- \
+            || echo "alert not delivered"
