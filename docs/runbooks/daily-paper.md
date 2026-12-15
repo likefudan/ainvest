@@ -71,6 +71,7 @@ which are rare. Most days end in `HOLD`/`SMA_NO_CROSS`.
 | `~/.config/ainvest/staging.env`, `secrets/` | Read-account binding, as for the Gate 4 rehearsal |
 | Keychain `ainvest-anthropic-api-key` | Anthropic API key (research) |
 | Keychain `ainvest-sec-contact` | SEC User-Agent contact, e.g. `Name you@example.com` |
+| Keychain `telegram-alerts-bot-token`, `telegram-alerts-chat-id` | Optional owner alerts on Telegram (see below) |
 | `~/Library/Application Support/ainvest/daily-paper/` | `paper-account.json`, `research/`, `reports/` (all 0600, dir 0700) |
 | `~/Library/Logs/ainvest/daily-paper.log` | One line per launch |
 
@@ -185,6 +186,35 @@ deploy/macos/install.sh            # deploy/macos/install.sh --remove to stop
 
 The job fires every 30 minutes (and once after wake); only the first launch
 after 10:00 ET on a trading day does work.
+
+## Telegram alerts (owner decision 2026-12-15)
+
+Each real run (never the half-hourly `skipped` launches) also sends its
+one-line result to the owner's Telegram chat; a failed run says so first and,
+like the macOS notification, alerts once per day for the same failure. The
+messages are notices only: nothing reads replies, and Telegram approves
+nothing (DEC-005).
+
+The same bot carries alerts from GitHub and the review site: rh-mcp's review
+site sends one when a Robinhood tool change waits for review, and when a
+listed workflow fails or a `follow-rh-mcp` PR waits for the owner (those
+workflows prove themselves to the site with their OIDC token). The token sits
+in the Mac Keychain and in the site's secrets, never in GitHub.
+
+One-time setup on the Mac:
+
+```sh
+# 1. In Telegram: @BotFather -> /newbot, then send your new bot /start.
+# 2. Store the token (prompted, never echoed):
+security add-generic-password -U -s telegram-alerts-bot-token -a ainvest -w
+# 3. Find your chat, save its id as telegram-alerts-chat-id, send a test message:
+deploy/macos/telegram-setup.sh
+```
+
+Then put the same token and chat id into the review site (Cloudflare
+dashboard, Worker `rh-mcp-review`, Settings, Variables and Secrets) as the
+secrets `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. Without the Keychain items
+the Mac sends nothing; without the secrets the site sends nothing.
 
 ## Operating
 
